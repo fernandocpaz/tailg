@@ -530,8 +530,13 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.KeyMsg:
+		// Some terminals emit unmarked runs of pasted characters. Mark these
+		// as text so a literal such as "enter" cannot match a key binding.
+		if msg.Type == tea.KeyRunes && !msg.Alt && len(msg.Runes) > 1 {
+			msg.Paste = true
+		}
 		key := msg.String()
-        if m.exclusionTimeline()&&(key=="E"||key=="alt+e"||(key=="e"&&selectedExclusion(m.exclusions.selection)!="")){return m.openExclusions()}
+        if m.exclusionTimeline()&&(key=="alt+e"||((key=="E"||key=="e")&&selectedExclusion(m.exclusions.selection)!="")){return m.openExclusions()}
         if m.exclusions.selection!=nil{m.exclusions.selection=nil}
 		if key == "ctrl+y" && m.recordingVisible() {
 			return m, m.copyRecordingPath()
@@ -622,7 +627,7 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
         case "alt+left","alt+right":
             if m.config.TimeRecords!=nil{direction:=-1;if key=="alt+right"{direction=1};cmd:=m.applyTimeRange(m.timeState.selection.Shift(time.Now(),direction),true);return m,cmd}
             return m,nil
-		case "S":
+		case "alt+s":
 			record, ok := m.state.SelectedRecord(m.selected)
 			if !ok {
 				m.notice = "No selected log entry to evaluate"
@@ -746,34 +751,45 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		before := m.input.Value()
-		var command tea.Cmd
-		m.input, command = m.input.Update(msg)
-		after := m.input.Value()
-		if before != after {
-			m.state.SetFilter(after)
-			m.generation++
-			m.cancelSearch()
-			m.searching = strings.TrimSpace(after) != "" && m.hasSearch()
-			m.searchMatches = 0
-			m.searchLines = 0
-			m.selected = m.state.VisibleCount() - 1
-			m.followsLive = true
-			m.scroll = 0
-			revision, err := writeSharedText(m.config.FilterFile, after, m.lastTextRev)
-			if err != nil {
-				m.notice = "Filter sync failed: " + err.Error()
-			} else {
-				m.lastSharedText = after
-				m.lastTextRev = revision
-			}
-			if strings.TrimSpace(after) != "" {
-				return m, tea.Batch(command, m.searchCommand(m.generation, after))
-			}
-		}
-		return m, command
+		return m.updateFilter(msg)
+	}
+	// Ctrl+V delivers clipboard contents asynchronously to the input.
+	if !m.timeState.dialog.open && !m.exclusions.open && !m.showUpdate() &&
+		m.aiSetup == nil && m.serviceRepoSetup == nil && !m.errorLogs.open &&
+		!m.replicas.open && !m.traceOpen && !m.freshnessOpen && !m.heartbeatOpen &&
+		!m.issueOpen && !m.securityRadarOpen && !m.analyticsOpen && !m.resourceOpen && m.detail == "" {
+		return m.updateFilter(message)
 	}
 	return m, nil
+}
+
+func (m model) updateFilter(message tea.Msg) (tea.Model, tea.Cmd) {
+	before := m.input.Value()
+	var command tea.Cmd
+	m.input, command = m.input.Update(message)
+	after := m.input.Value()
+	if before != after {
+		m.state.SetFilter(after)
+		m.generation++
+		m.cancelSearch()
+		m.searching = strings.TrimSpace(after) != "" && m.hasSearch()
+		m.searchMatches = 0
+		m.searchLines = 0
+		m.selected = m.state.VisibleCount() - 1
+		m.followsLive = true
+		m.scroll = 0
+		revision, err := writeSharedText(m.config.FilterFile, after, m.lastTextRev)
+		if err != nil {
+			m.notice = "Filter sync failed: " + err.Error()
+		} else {
+			m.lastSharedText = after
+			m.lastTextRev = revision
+		}
+		if strings.TrimSpace(after) != "" {
+			return m, tea.Batch(command, m.searchCommand(m.generation, after))
+		}
+	}
+	return m, command
 }
 
 func (m model) View() string {
@@ -1082,7 +1098,7 @@ func (m model) renderFooter() string {
 		return truncate(renderWithColor(dimStyle, m.searchStatus(), m.config.Formatter.Color), m.width)
 	}
 	shortcuts := []string{}
-    if m.config.ExclusionFile!=""{shortcuts=append(shortcuts,renderKey("E","exclusions",m.config.Formatter.Color))}
+    if m.config.ExclusionFile!=""{shortcuts=append(shortcuts,renderKey("Alt+E","exclusions",m.config.Formatter.Color))}
     if m.config.TimeRecords!=nil{shortcuts=append(shortcuts,renderKey("F12","time (all windows)",m.config.Formatter.Color))}
     if m.config.TraceMarkers{shortcuts=append(shortcuts,renderKey("F6","[T] trace [TS] span [S] span-only",m.config.Formatter.Color))}
     if m.config.CleanLogs{shortcuts=append(shortcuts,renderKey("F11","clean/raw",m.config.Formatter.Color))}
@@ -1098,7 +1114,7 @@ func (m model) renderFooter() string {
 		renderKey("F6", "trace", m.config.Formatter.Color),
 		renderKey("F7", "replicas", m.config.Formatter.Color),
 		renderKey("Enter", "inspect", m.config.Formatter.Color),
-		renderKey("S", "security", m.config.Formatter.Color),
+		renderKey("Alt+S", "security", m.config.Formatter.Color),
 		renderKey("Ctrl+Q", "quit", m.config.Formatter.Color),
 	}...)
 	return truncate(strings.Join(shortcuts, "  "), m.width)
