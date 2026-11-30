@@ -636,9 +636,9 @@ information, including patient data. Do not use this feature on protected
 logs or code unless your organization's policy and your provider agreement
 permit sharing it. The model's answer is a hypothesis, not a verified fix.
 
-## On-demand security assessment (S)
+## On-demand security assessment (Alt+S)
 
-In the live log viewer, highlight a log and press **uppercase S** to evaluate that entry
+In the live log viewer, highlight a log and press **Alt+S** to evaluate that entry
 locally. Press **S** from inside a log-detail panel as well. The report lists
 possible SQL injection, path traversal, cross-site scripting, shell command
 injection, sensitive-endpoint probing, and unusual TRACE/TRACK method indicators.
@@ -780,7 +780,7 @@ the view is paused or the service is quiet.
 | `PageUp` / `PageDown` | Move by one screen |
 | `Home` / `End` | Jump to the start or resume live tailing |
 | `Enter` | Inspect the full log entry and stack trace; press again to copy |
-| `S` (uppercase) | Assess the selected log for suspicious request indicators; press `S`/`Esc` to return |
+| `Alt+S` | Assess the selected log for suspicious request indicators; press `S`/`Esc` to return |
 | `Esc` | Close the current detail panel |
 | `Ctrl+C` / `Ctrl+Q` | Exit |
 

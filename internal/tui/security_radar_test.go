@@ -82,7 +82,7 @@ func TestSecurityRadarDoesNotReplaceSingleLogSInspector(t *testing.T) {
 	}
 	m.state.AppendRecords(records...)
 	m.selected = 0
-	opened, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	opened, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}, Alt: true})
 	got := opened.(model)
 	if !got.securityView || got.securityRadarOpen || !strings.Contains(got.securityText, "Sensitive endpoint") {
 		t.Fatalf("S inspector shortcut changed: view=%v radar=%v", got.securityView, got.securityRadarOpen)

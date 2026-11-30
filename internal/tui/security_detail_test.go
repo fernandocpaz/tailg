@@ -19,7 +19,7 @@ func TestSecurityShortcutOpensSelectedLogWithoutChangingOriginal(t *testing.T) {
 	record := core.LogRecord{Event: event, Fields: core.LogFields{Method: "GET", Path: "/.env", StatusCode: 404}}
 	m.state.AppendRecords(record)
 	m.selected = 0
-	updated, _ := m.Update(securityKey('S'))
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}, Alt: true})
 	m = updated.(model)
 	if !m.securityView || !strings.Contains(m.securityText, "Sensitive endpoint reconnaissance") {
 		t.Fatalf("S did not open security assessment: %q", m.securityText)
