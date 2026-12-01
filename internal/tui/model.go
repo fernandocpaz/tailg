@@ -447,6 +447,8 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case traceMsg:
 		return m.updateTraceResult(msg)
+	case sqlHistoryMsg:
+		return m.receiveSQLHistory(msg), nil
 	case spanResultMsg:
 		return m.receiveSpans(msg), nil
 	case resourceListMsg:
