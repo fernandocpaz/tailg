@@ -29,6 +29,7 @@ type spanViewState struct{
  open,loading,manual,detail bool
  index,offset,generation int
  notice,logSpan string
+ copyNotice string
  cancel *searchController
  collapsed map[string]bool
  anchor time.Time
@@ -149,7 +150,14 @@ func(m model)renderSpans()string{
    lines=append(lines,fit("SQL statement unavailable on this span"))
   }
   offset:=min(s.offset,max(0,len(lines)-max(1,m.height-3)))
-  return m.panel(title,strings.Join(lines[offset:],"\n"),"↑↓ scroll | Enter/Esc back | L span logs | Tab trace logs")
+  footer := "↑↓ scroll | Enter/Esc back | L span logs | Tab trace logs"
+  if span.SQLStatement != "" {
+   footer = "C copy SQL | " + footer
+  }
+  if s.copyNotice != "" {
+   footer = s.copyNotice + " | " + footer
+  }
+  return m.panel(title, strings.Join(lines[offset:], "\n"), footer)
  }
  summary:=fmt.Sprintf("%d spans | observed envelope %s | %d errors | longest %s",len(s.result.Spans),elapsed.Round(time.Microsecond),errors,cleanSpanText(slow.Name))
  lines:=[]string{fit(summary)}
@@ -185,6 +193,13 @@ func(m model)updateSpanKey(key string)(tea.Model,tea.Cmd){
  if key=="f6"{m.closeTrace();return m,nil}
  if s.detail {
   switch key{case "enter","backspace":s.detail=false
+  case "c":
+   if len(rows) > 0 {
+    statement := rows[min(max(0, s.index), len(rows)-1)].span.SQLStatement
+    if statement != "" {
+     s.copyNotice = copyText(statement)
+    }
+   }
   case "up":s.offset=max(0,s.offset-1)
   case "down":s.offset++
   case "pgup":s.offset=max(0,s.offset-max(1,m.height-3))
@@ -197,7 +212,7 @@ func(m model)updateSpanKey(key string)(tea.Model,tea.Cmd){
  case "down":s.index++
  case "pgup":s.index-=max(1,m.height-5)
  case "pgdown":s.index+=max(1,m.height-5)
- case "enter":if len(rows)>0{s.detail=true;s.offset=0}
+ case "enter":if len(rows)>0{s.detail=true;s.offset=0;s.copyNotice=""}
  case " ":if len(rows)>0&&rows[min(s.index,len(rows)-1)].children{
    if s.collapsed==nil{s.collapsed=map[string]bool{}}
    id:=rows[min(s.index,len(rows)-1)].span.ID;s.collapsed[id]=!s.collapsed[id]
