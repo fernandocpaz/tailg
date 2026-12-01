@@ -18,11 +18,13 @@ import (
 type Span struct{
  ID,ParentID,Name,Service,Kind,Status,StatusMessage string
  HTTPStatus,Method,Path,DBSystem,MessagingSystem,SQLStatement string
+ ServiceName, ClusterName, NamespaceName string
  Start,End time.Time
 }
 type SpanResult struct{
  Spans []Span
  Warning string
+ SQLHistory func(context.Context, Span) (string, error)
 }
 type spanViewState struct{
  result SpanResult
@@ -30,10 +32,58 @@ type spanViewState struct{
  index,offset,generation int
  notice,logSpan string
  copyNotice string
+ history string
+ historyLoading bool
  cancel *searchController
  collapsed map[string]bool
  anchor time.Time
 }
+type sqlHistoryMsg struct {
+ generation int
+ spanID string
+ text string
+ err error
+}
+
+func (m model) receiveSQLHistory(msg sqlHistoryMsg) model {
+ s := &m.spanState
+ rows := m.spanRows()
+ if msg.generation != s.generation || !s.detail || s.index >= len(rows) || rows[s.index].span.ID != msg.spanID {
+  return m
+ }
+ s.historyLoading = false
+ s.history = msg.text
+ if msg.err != nil {
+  s.history = "Query history unavailable: " + msg.err.Error()
+ }
+ return m
+}
+
+func (m model) loadSQLHistory() (tea.Model, tea.Cmd) {
+ s := &m.spanState
+ rows := m.spanRows()
+ if s.result.SQLHistory == nil || s.historyLoading || s.index >= len(rows) {
+  return m, nil
+ }
+ span := rows[s.index].span
+ if span.SQLStatement == "" {
+  return m, nil
+ }
+ s.historyLoading = true
+ s.history = ""
+ s.offset = 0
+ generation, query, parent := s.generation, s.result.SQLHistory, m.ctx
+ if parent == nil {
+  parent = context.Background()
+ }
+ return m, func() tea.Msg {
+  ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+  defer cancel()
+  result, err := query(ctx, span)
+  return sqlHistoryMsg{generation: generation, spanID: span.ID, text: result, err: err}
+ }
+}
+
 type spanResultMsg struct{generation int;id string;result SpanResult;err error}
 type spanRow struct{span Span;depth int;children bool}
 
@@ -140,6 +190,14 @@ func(m model)renderSpans()string{
    "HTTP: "+span.Method+" "+span.Path+" "+span.HTTPStatus,"Database: "+span.DBSystem,"Messaging: "+span.MessagingSystem}
   var lines []string
   for _,value:=range values{lines=append(lines,fit(cleanSpanText(value)))}
+  if s.historyLoading {
+   lines = append(lines, fit("Loading 24-hour query history…"))
+  }
+  if s.history != "" {
+   for _, line := range strings.Split(s.history, "\n") {
+    lines = append(lines, strings.Split(ansi.Hardwrap(cleanSpanText(line), max(1,width-2), true), "\n")...)
+   }
+  }
   if span.SQLStatement!=""{
    lines=append(lines,"SQL statement:")
    for _,line:=range strings.Split(strings.ReplaceAll(span.SQLStatement,"\r\n","\n"),"\n"){
@@ -153,6 +211,9 @@ func(m model)renderSpans()string{
   footer := "↑↓ scroll | Enter/Esc back | L span logs | Tab trace logs"
   if span.SQLStatement != "" {
    footer = "C copy SQL | " + footer
+  }
+  if span.SQLStatement != "" && s.result.SQLHistory != nil {
+   footer = "H query history | " + footer
   }
   if s.copyNotice != "" {
    footer = s.copyNotice + " | " + footer
@@ -193,6 +254,8 @@ func(m model)updateSpanKey(key string)(tea.Model,tea.Cmd){
  if key=="f6"{m.closeTrace();return m,nil}
  if s.detail {
   switch key{case "enter","backspace":s.detail=false
+  case "h":
+   return m.loadSQLHistory()
   case "c":
    if len(rows) > 0 {
     statement := rows[min(max(0, s.index), len(rows)-1)].span.SQLStatement
@@ -212,7 +275,7 @@ func(m model)updateSpanKey(key string)(tea.Model,tea.Cmd){
  case "down":s.index++
  case "pgup":s.index-=max(1,m.height-5)
  case "pgdown":s.index+=max(1,m.height-5)
- case "enter":if len(rows)>0{s.detail=true;s.offset=0;s.copyNotice=""}
+ case "enter":if len(rows)>0{s.detail=true;s.offset=0;s.copyNotice="";s.history="";s.historyLoading=false}
  case " ":if len(rows)>0&&rows[min(s.index,len(rows)-1)].children{
    if s.collapsed==nil{s.collapsed=map[string]bool{}}
    id:=rows[min(s.index,len(rows)-1)].span.ID;s.collapsed[id]=!s.collapsed[id]
