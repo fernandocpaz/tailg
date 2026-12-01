@@ -8,6 +8,8 @@ import (
  "time"
  "unicode"
 
+ "github.com/charmbracelet/x/ansi"
+
  tea "github.com/charmbracelet/bubbletea"
  "github.com/charmbracelet/lipgloss"
 )
@@ -15,7 +17,7 @@ import (
 // Span carries observed provider telemetry; timestamps define its waterfall.
 type Span struct{
  ID,ParentID,Name,Service,Kind,Status,StatusMessage string
- HTTPStatus,Method,Path,DBSystem,MessagingSystem string
+ HTTPStatus,Method,Path,DBSystem,MessagingSystem,SQLStatement string
  Start,End time.Time
 }
 type SpanResult struct{
@@ -137,6 +139,15 @@ func(m model)renderSpans()string{
    "HTTP: "+span.Method+" "+span.Path+" "+span.HTTPStatus,"Database: "+span.DBSystem,"Messaging: "+span.MessagingSystem}
   var lines []string
   for _,value:=range values{lines=append(lines,fit(cleanSpanText(value)))}
+  if span.SQLStatement!=""{
+   lines=append(lines,"SQL statement:")
+   for _,line:=range strings.Split(strings.ReplaceAll(span.SQLStatement,"\r\n","\n"),"\n"){
+    wrapped:=ansi.Hardwrap(cleanSpanText(strings.ReplaceAll(line,"\t","    ")),max(1,width-2),true)
+    lines=append(lines,strings.Split(wrapped,"\n")...)
+   }
+  }else if span.DBSystem!=""{
+   lines=append(lines,fit("SQL statement unavailable on this span"))
+  }
   offset:=min(s.offset,max(0,len(lines)-max(1,m.height-3)))
   return m.panel(title,strings.Join(lines[offset:],"\n"),"↑↓ scroll | Enter/Esc back | L span logs | Tab trace logs")
  }
