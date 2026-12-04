@@ -24,6 +24,9 @@ import (
 )
 
 type Config struct {
+	InvestigationCluster, InvestigationSource string
+	InvestigateDeployments func(context.Context, InvestigationRequest) ([]string,error)
+	Investigate       func(context.Context, InvestigationRequest) (InvestigationResult, error)
     AppName string // optional branding; defaults to tailg
     ExclusionFile string // opt-in per-window display exclusions
     InitialFilter string // optional provider-supplied starting filter
@@ -88,6 +91,7 @@ type resourceDetailMsg struct {
 type sharedFilterTick time.Time
 
 type model struct {
+	investigation   investigationView
     exclusions exclusionState
 	updates         updateState
 	errorLogs       errorLogsState
@@ -445,6 +449,12 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = ""
 		}
 		return m, nil
+	case investigationMsg:
+		return m.receiveInvestigation(msg), nil
+	case investigationDeploymentsMsg:
+		return m.receiveInvestigationDeployments(msg), nil
+	case investigationTraceMsg:
+		return m.receiveInvestigationTrace(msg), nil
 	case traceMsg:
 		return m.updateTraceResult(msg)
 	case sqlHistoryMsg:
@@ -523,6 +533,7 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.notice = string(msg)
 		return m, nil
 	case tea.MouseMsg:
+		if m.investigation.open { return m, nil }
 		if m.recordingLinkHit(msg) {
 			return m, m.copyRecordingPath()
 		}
@@ -538,6 +549,13 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			msg.Paste = true
 		}
 		key := msg.String()
+        if m.investigation.open && key!="ctrl+c" && key!="ctrl+q" { return m.investigationKey(key) }
+        if key=="alt+i" && !msg.Paste && m.config.Investigate!=nil && !m.timeState.dialog.open &&
+           !m.exclusions.open && !m.showUpdate() && m.aiSetup==nil && m.serviceRepoSetup==nil &&
+           !m.aiView && !m.securityView && !m.errorLogs.open && !m.replicas.open && !m.freshnessOpen &&
+           !m.heartbeatOpen && !m.securityRadarOpen && !m.analyticsOpen && !m.resourceOpen {
+           return m.openInvestigation()
+        }
         if m.exclusionTimeline()&&(key=="alt+e"||((key=="E"||key=="e")&&selectedExclusion(m.exclusions.selection)!="")){return m.openExclusions()}
         if m.exclusions.selection!=nil{m.exclusions.selection=nil}
 		if key == "ctrl+y" && m.recordingVisible() {
@@ -813,6 +831,7 @@ func (m model) View() string {
 	if m.width <= 0 || m.height <= 0 {
 		return "starting tailg..."
 	}
+	if m.investigation.open { return m.renderInvestigation() }
 	if m.timeState.dialog.open{return m.renderTimeDialog()}
 	if m.errorLogs.open {
 		return m.renderErrorLogs()
@@ -962,6 +981,7 @@ func (m model) renderDetail() string {
 		position = fmt.Sprintf("%d-%d/%d", start+1, end, len(allLines))
 	}
 	footer := position + " | Up/Down PgUp/PgDn Home/End | Enter copy | R reload | F6 trace | A AI | P repos | S security | O setup | Esc close"
+	if m.config.Investigate != nil { footer = "Alt+I investigate | " + footer }
 	header := renderWithColor(headerStyle, m.brandName(), m.config.Formatter.Color) + "  Full log entry"
 	if m.securityView {
 		footer = position + " | Up/Down PgUp/PgDn Home/End | Enter copy report | S/Esc back to log"
@@ -1100,6 +1120,7 @@ func (m model) renderFooter() string {
 		return truncate(renderWithColor(dimStyle, m.searchStatus(), m.config.Formatter.Color), m.width)
 	}
 	shortcuts := []string{}
+	if m.config.Investigate!=nil{shortcuts=append(shortcuts,renderKey("Alt+I","investigate",m.config.Formatter.Color))}
     if m.config.ExclusionFile!=""{shortcuts=append(shortcuts,renderKey("Alt+E","exclusions",m.config.Formatter.Color))}
     if m.config.TimeRecords!=nil{shortcuts=append(shortcuts,renderKey("F12","time (all windows)",m.config.Formatter.Color))}
     if m.config.TraceMarkers{shortcuts=append(shortcuts,renderKey("F6","[T] trace [TS] span [S] span-only",m.config.Formatter.Color))}
@@ -1196,6 +1217,7 @@ func (m model) renderIssueRadar() string {
 
 func (m model) issueRadarFooter() string {
 	footer := "Up/Down select | PgUp/PgDn scroll issue | Enter loads context | F3 pod errors | F6 trace | B baseline | C clear | F8/Esc closes"
+	if m.config.Investigate!=nil { footer = "Alt+I investigate | " + footer }
 	if m.notice != "" {
 		footer = m.notice + " | F8/Esc closes"
 	}
