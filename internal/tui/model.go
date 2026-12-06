@@ -549,7 +549,10 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			msg.Paste = true
 		}
 		key := msg.String()
-        if m.investigation.open && key!="ctrl+c" && key!="ctrl+q" { return m.investigationKey(key) }
+        if m.investigation.open && key!="ctrl+c" && key!="ctrl+q" {
+            if msg.Paste { return m,nil }
+            return m.investigationKey(key)
+        }
         if key=="alt+i" && !msg.Paste && m.config.Investigate!=nil && !m.timeState.dialog.open &&
            !m.exclusions.open && !m.showUpdate() && m.aiSetup==nil && m.serviceRepoSetup==nil &&
            !m.aiView && !m.securityView && !m.errorLogs.open && !m.replicas.open && !m.freshnessOpen &&

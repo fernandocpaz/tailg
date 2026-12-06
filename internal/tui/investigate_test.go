@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -96,4 +98,57 @@ func TestInvestigationDeploymentOverlayDoesNotReplaceComparison(t *testing.T) {
 	if !strings.Contains(next.View(), "Original") {
 		t.Fatal("did not restore incident comparison")
 	}
+}
+
+func TestInvestigationMissingScopeDoesNotQuery(t *testing.T) {
+	m := model{ctx:context.Background(), state:core.NewFilterState(20), config:Config{
+		Namespace:"default", InvestigationCluster:"default",
+		Investigate:func(context.Context, InvestigationRequest)(InvestigationResult,error){t.Fatal("unverified scope queried");return InvestigationResult{},nil},
+	}}
+	m.state.AppendRecords(core.RecordsForEvent(core.Formatter{},core.LogEvent{ObservedAt:time.Now(),Workload:"checkout",Message:"test"},true)...)
+	next, cmd := m.openInvestigation()
+	if cmd != nil || !strings.Contains(next.(model).investigation.notice,"verified cluster") {t.Fatal("missing scope was not rejected")}
+}
+
+func TestInvestigationDisabledWithoutProvider(t *testing.T) {
+	m := model{state:core.NewFilterState(20),width:100,height:30}
+	next,_ := m.Update(tea.KeyMsg{Type:tea.KeyRunes,Alt:true,Runes:[]rune{'i'}})
+	if next.(model).investigation.open || strings.Contains(next.View(),"Alt+I") {t.Fatal("provider-less viewer exposes investigation")}
+}
+
+func TestInvestigationStaleMessagesAndPartialResults(t *testing.T) {
+	m := model{width:100,height:30,investigation:investigationView{open:true,loading:true,generation:3}}
+	m = m.receiveInvestigation(investigationMsg{generation:2,result:InvestigationResult{Rows:[]InvestigationRow{{Label:"stale"}}}})
+	if !m.investigation.loading || len(m.investigation.result.Rows)!=0 {t.Fatal("stale message accepted")}
+	m = m.receiveInvestigation(investigationMsg{generation:3,result:InvestigationResult{Rows:[]InvestigationRow{{Label:"partial",TraceID:"trace",TraceAt:time.Now()}}},err:errors.New("timeout")})
+	if m.investigation.loading || !strings.Contains(m.View(),"partial") || !strings.Contains(m.View(),"incomplete") {t.Fatal("partial result not shown")}
+	m.config.Spans = func(context.Context,string,time.Time)(SpanResult,error){t.Fatal("partial trace opened");return SpanResult{},nil}
+	_,cmd := m.investigationKey("enter")
+	if cmd != nil {t.Fatal("partial result allowed drill-down")}
+	next,_ := m.investigationKey("esc")
+	closed := next.(model).receiveInvestigation(investigationMsg{generation:3})
+	if closed.investigation.open {t.Fatal("closed view reopened")}
+}
+
+func TestInvestigationDeploymentScrollingAndPartialEvidence(t *testing.T) {
+	m := model{width:100,height:12,investigation:investigationView{open:true,deploymentsOpen:true,deploymentNotice:"timeout"}}
+	for i:=0;i<30;i++ {m.investigation.deploymentRows=append(m.investigation.deploymentRows,fmt.Sprintf("deployment-%02d",i))}
+	next,_ := m.investigationKey("end")
+	if !strings.Contains(next.View(),"deployment-29") || !strings.Contains(next.View(),"incomplete") {t.Fatal("last deployment or partial warning not visible")}
+}
+
+func TestInvestigationScopeSeparatesIssueGroups(t *testing.T) {
+	now:=time.Now()
+	radar:=core.NewIssueRadar(20)
+	for _,cluster:=range []string{"cluster-a","cluster-b"} {
+		radar.Observe(core.LogEvent{ObservedAt:now,Workload:"checkout",Namespace:"test",Cluster:cluster,Message:"ERROR checkout failed",Level:"ERROR"})
+	}
+	groups:=radar.Issues(now,core.IssueActiveWindow)
+	if len(groups)!=2 || groups[0].Cluster==groups[1].Cluster {t.Fatalf("scope merged or lost: %#v",groups)}
+	for _,g:=range groups {if g.Namespace!="test" {t.Fatalf("namespace lost: %#v",g)}}
+}
+
+func TestInvestigationClipboardContainsOnlyMetadata(t *testing.T) {
+	s:=investigationContext(InvestigationRequest{Source:"provider\x1b[31m",Cluster:"cluster",Namespace:"test",Workload:"checkout",From:time.Unix(1,0),To:time.Unix(2,0)},"trace")
+	if strings.Contains(s,"\x1b") || !strings.Contains(s,"Cluster: cluster") || !strings.Contains(s,"Trace: trace") {t.Fatal("invalid clipboard context")}
 }
