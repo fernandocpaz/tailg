@@ -21,6 +21,7 @@ type Source struct {
 func(s Source) Key()string{return s.Pod+"\x00"+s.Container}
 
 type Event struct{
+    Namespace, Cluster string
     Workload string
     Pod string
     Container string
@@ -36,7 +37,14 @@ type Event struct{
     HasHTTPDuration bool
     Timestamp time.Time
 }
+type InvestigationRequest = tui.InvestigationRequest
+type InvestigationResult = tui.InvestigationResult
+type InvestigationRow = tui.InvestigationRow
+
 type Config struct {
+    InvestigationCluster, InvestigationSource string
+    InvestigateDeployments func(context.Context,InvestigationRequest)([]string,error)
+    Investigate func(context.Context,InvestigationRequest)(InvestigationResult,error)
     Title string
     InitialFilter string
     RegexFilter string // optional raw include-regex, like tailg --include
@@ -72,7 +80,7 @@ func ToLogEvent(e Event)core.LogEvent{
     at:=e.Timestamp
     if at.IsZero(){at=time.Now().UTC()}
     return core.LogEvent{
-        Workload:e.Workload,Pod:e.Pod,Container:e.Container,
+        Workload:e.Workload,Namespace:e.Namespace,Cluster:e.Cluster,Pod:e.Pod,Container:e.Container,
         Message:e.Message,ObservedAt:at,ReceivedAt:time.Now().UTC(),
         Level:e.Level,TraceID:e.TraceID,SpanID:e.SpanID,RequestID:e.RequestID,
         HTTPMethod:e.HTTPMethod,HTTPPath:e.HTTPPath,
@@ -110,7 +118,7 @@ func Run(ctx context.Context,c Config)error{
         f.Include=patterns
     }
     run:=tui.Config{
-        AppName:"DynaR", InitialFilter:c.InitialFilter,RecordingPath:c.RecordingPath,ExclusionFile:c.ExclusionFile,
+        AppName:"DynaR",Investigate:c.Investigate,InvestigationCluster:c.InvestigationCluster,InvestigationSource:c.InvestigationSource,InvestigateDeployments:c.InvestigateDeployments, InitialFilter:c.InitialFilter,RecordingPath:c.RecordingPath,ExclusionFile:c.ExclusionFile,
         TraceMarkers:c.TraceMarkers,CleanLogs:c.CleanLogs,
         TimeFile:c.TimeFile,DefaultLookback:c.DefaultLookback,
         Title:c.Title,Namespace:c.Namespace,KubeContext:c.Provider,Target:c.Target,
@@ -158,7 +166,7 @@ func Run(ctx context.Context,c Config)error{
                 if len(block)==0{continue}
                 e:=block[0].Event
                 events=append(events,Event{
-                    Workload:e.Workload,Pod:e.Pod,Container:e.Container,
+                    Workload:e.Workload,Namespace:e.Namespace,Cluster:e.Cluster,Pod:e.Pod,Container:e.Container,
                     Message:e.Message,Level:e.Level,TraceID:e.TraceID,SpanID:e.SpanID,
                     RequestID:e.RequestID,Timestamp:e.ObservedAt,
                     HTTPMethod:e.HTTPMethod,HTTPPath:e.HTTPPath,
@@ -210,7 +218,7 @@ func Run(ctx context.Context,c Config)error{
     }
     if c.LogDetails!=nil{
         run.LogDetails=func(ctx context.Context,e core.LogEvent)([]core.LogEvent,error){
-            found,err:=c.LogDetails(ctx,Event{Workload:e.Workload,Pod:e.Pod,Container:e.Container,Message:e.Message,Level:e.Level,TraceID:e.TraceID,SpanID:e.SpanID,RequestID:e.RequestID,Timestamp:e.ObservedAt,
+            found,err:=c.LogDetails(ctx,Event{Workload:e.Workload,Namespace:e.Namespace,Cluster:e.Cluster,Pod:e.Pod,Container:e.Container,Message:e.Message,Level:e.Level,TraceID:e.TraceID,SpanID:e.SpanID,RequestID:e.RequestID,Timestamp:e.ObservedAt,
                 HTTPMethod:e.HTTPMethod,HTTPPath:e.HTTPPath,
                 HTTPStatusCode:e.HTTPStatusCode,HTTPDuration:e.HTTPDuration,
                 HasHTTPDuration:e.HasHTTPDuration})

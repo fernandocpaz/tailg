@@ -25,6 +25,7 @@ const (
 )
 
 type Issue struct {
+	Namespace, Cluster string
 	Workload string
 	Key      string
 	Severity IssueSeverity
@@ -74,7 +75,7 @@ func ClassifyIssue(event LogEvent) (Issue, bool) {
 		key := workloadIssuePrefix(event) + service + "\x00SLOW REQUEST\x00" + method + "\x00" + endpointFingerprint(endpoint)
 		summary := fmt.Sprintf("slow %s %s (>250ms)", method, endpoint)
 		return Issue{
-			Key: key, Workload: event.Workload, Severity: severity, Kind: "SLOW REQUEST", Summary: summary, FullSummary: summary,
+			Key: key, Workload: event.Workload, Namespace: event.Namespace, Cluster: event.Cluster, Severity: severity, Kind: "SLOW REQUEST", Summary: summary, FullSummary: summary,
 			SearchTerm: slowSearchTerm(method, endpoint),
 			Service:    service, MaxDuration: fields.Duration, TraceID: fields.TraceID, Endpoint: endpoint,
 		}, true
@@ -84,7 +85,7 @@ func ClassifyIssue(event LogEvent) (Issue, bool) {
 	}
 	key := workloadIssuePrefix(event) + service + "\x00" + detected.kind + "\x00" + issueFingerprint(detected.summary)
 	return Issue{
-		Key: key, Workload: event.Workload, Severity: detected.severity, Kind: detected.kind, Summary: detected.summary, FullSummary: detected.fullSummary,
+		Key: key, Workload: event.Workload, Namespace: event.Namespace, Cluster: event.Cluster, Severity: detected.severity, Kind: detected.kind, Summary: detected.summary, FullSummary: detected.fullSummary,
 		SearchTerm: detected.search, Service: service, MaxDuration: fields.Duration,
 		TraceID: fields.TraceID, Endpoint: normalizeEndpoint(fields.Path),
 	}, true
@@ -106,10 +107,14 @@ func IsSlowRequest(fields LogFields) bool {
 }
 
 func workloadIssuePrefix(event LogEvent) string {
-	if event.Workload == "" {
-		return ""
+	prefix := ""
+	if event.Namespace != "" || event.Cluster != "" {
+		prefix = "\x00scope\x00" + event.Cluster + "\x00" + event.Namespace + "\x00"
 	}
-	return event.Workload + "\x00"
+	if event.Workload != "" {
+		prefix += event.Workload + "\x00"
+	}
+	return prefix
 }
 
 func issueService(event LogEvent, fields LogFields) string {
@@ -269,6 +274,8 @@ func (r *IssueRadar) Observe(event LogEvent) bool {
 		record = &issueRecord{
 			issue: Issue{
 				Workload:    classified.Workload,
+				Namespace: classified.Namespace,
+				Cluster: classified.Cluster,
 				Key:         key,
 				Severity:    classified.Severity,
 				Kind:        classified.Kind,
