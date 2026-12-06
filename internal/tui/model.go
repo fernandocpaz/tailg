@@ -25,6 +25,7 @@ import (
 
 type Config struct {
 	InvestigationCluster, InvestigationSource string
+	SaveInvestigation func(InvestigationRequest) (string, error)
 	InvestigateDeployments func(context.Context, InvestigationRequest) ([]string,error)
 	Investigate       func(context.Context, InvestigationRequest) (InvestigationResult, error)
     AppName string // optional branding; defaults to tailg
@@ -449,6 +450,8 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = ""
 		}
 		return m, nil
+	case investigationBookmarkMsg:
+        return m.receiveInvestigationBookmark(msg), nil
 	case investigationMsg:
 		return m.receiveInvestigation(msg), nil
 	case investigationDeploymentsMsg:
@@ -549,7 +552,9 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			msg.Paste = true
 		}
 		key := msg.String()
-        if m.investigation.open && key!="ctrl+c" && key!="ctrl+q" { return m.investigationKey(key) }
+        if m.investigation.open && key!="ctrl+c" && key!="ctrl+q" {
+           if msg.Paste { return m, nil }; return m.investigationKey(key)
+        }
         if key=="alt+i" && !msg.Paste && m.config.Investigate!=nil && !m.timeState.dialog.open &&
            !m.exclusions.open && !m.showUpdate() && m.aiSetup==nil && m.serviceRepoSetup==nil &&
            !m.aiView && !m.securityView && !m.errorLogs.open && !m.replicas.open && !m.freshnessOpen &&

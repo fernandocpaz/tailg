@@ -43,6 +43,7 @@ type InvestigationRow = tui.InvestigationRow
 
 type Config struct {
     InvestigationCluster, InvestigationSource string
+    SaveInvestigation func(InvestigationRequest)(string,error)
     InvestigateDeployments func(context.Context,InvestigationRequest)([]string,error)
     Investigate func(context.Context,InvestigationRequest)(InvestigationResult,error)
     Title string
@@ -118,7 +119,7 @@ func Run(ctx context.Context,c Config)error{
         f.Include=patterns
     }
     run:=tui.Config{
-        AppName:"DynaR",Investigate:c.Investigate,InvestigationCluster:c.InvestigationCluster,InvestigationSource:c.InvestigationSource,InvestigateDeployments:c.InvestigateDeployments, InitialFilter:c.InitialFilter,RecordingPath:c.RecordingPath,ExclusionFile:c.ExclusionFile,
+        AppName:"DynaR",Investigate:c.Investigate,SaveInvestigation:c.SaveInvestigation,InvestigationCluster:c.InvestigationCluster,InvestigationSource:c.InvestigationSource,InvestigateDeployments:c.InvestigateDeployments, InitialFilter:c.InitialFilter,RecordingPath:c.RecordingPath,ExclusionFile:c.ExclusionFile,
         TraceMarkers:c.TraceMarkers,CleanLogs:c.CleanLogs,
         TimeFile:c.TimeFile,DefaultLookback:c.DefaultLookback,
         Title:c.Title,Namespace:c.Namespace,KubeContext:c.Provider,Target:c.Target,

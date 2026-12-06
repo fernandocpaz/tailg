@@ -12,7 +12,7 @@ import (
 // InvestigationRequest carries structured anchors only, never log or SQL text.
 type InvestigationRequest struct {
 	Workload, Service, Cluster, Namespace, TraceID, Source string
-	From, To                                               time.Time
+	From, To, TraceAt                                      time.Time
 }
 
 type InvestigationRow struct {
@@ -25,6 +25,7 @@ type InvestigationResult struct {
 }
 type investigationView struct {
 	deploymentsOpen, deploymentsLoading bool
+	bookmarkPending                     bool
 	deploymentRows                      []string
 	deploymentNotice                    string
 	deploymentSearch                    *searchController
@@ -117,6 +118,13 @@ func (m model) openInvestigation() (tea.Model, tea.Cmd) {
 		req.Namespace = m.config.Namespace
 	}
 	req.From, req.To = investigationBounds(m.timeState.selection, m.config.DefaultLookback, at, time.Now())
+	if req.TraceID != "" {
+		req.TraceAt = at
+	}
+	return m.startInvestigation(req)
+}
+
+func (m model) startInvestigation(req InvestigationRequest) (tea.Model, tea.Cmd) {
 	gen := m.investigation.generation + 1
 	m.investigation = investigationView{open: true, generation: gen, request: req}
 	if req.Workload == "" && req.Service == "" {
@@ -193,6 +201,7 @@ func (m model) openInvestigationDeployments() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	s.generation++
+	s.bookmarkPending = false
 	s.deploymentsOpen, s.deploymentsLoading = true, true
 	s.deploymentRows, s.deploymentNotice = nil, ""
 	s.deploymentSearch = &searchController{}
@@ -226,6 +235,7 @@ func (m model) investigationKey(key string) (tea.Model, tea.Cmd) {
 			}
 			s.deploymentsOpen = false
 			s.generation++
+			s.bookmarkPending = false
 		}
 		return m, nil
 	}
@@ -241,6 +251,7 @@ func (m model) investigationKey(key string) (tea.Model, tea.Cmd) {
 			}
 			s.drilling = false
 			s.generation++
+			s.bookmarkPending = false
 		case "up", "down", "space", " ", "enter", "backspace", "pgup", "pgdown":
 			// Use the same waterfall navigation and detail view without changing the originating trace.
 			previous := m.spanState
@@ -273,6 +284,20 @@ func (m model) investigationKey(key string) (tea.Model, tea.Cmd) {
 		}
 		scope := s.request
 		s.copyNotice = copyText(investigationContext(scope, rowTrace))
+	case "b", "B":
+		if save := m.config.SaveInvestigation; save != nil {
+			req := s.request
+			if s.selected >= 0 && s.selected < len(s.result.Rows) {
+				if row := s.result.Rows[s.selected]; row.TraceID != "" && !row.TraceAt.IsZero() {
+					req.TraceID, req.TraceAt = row.TraceID, row.TraceAt
+				}
+			}
+			return m.saveIncident(req)
+		}
+	case "t", "T":
+		if m.config.Spans != nil && s.request.TraceID != "" && !s.request.TraceAt.IsZero() && !s.loading {
+			return m.drillInvestigationTrace(s.request.TraceID, s.request.TraceAt)
+		}
 	case "enter":
 		if m.config.Spans == nil || s.selected >= len(s.result.Rows) {
 			return m, nil
@@ -281,28 +306,66 @@ func (m model) investigationKey(key string) (tea.Model, tea.Cmd) {
 		if row.TraceID == "" || row.TraceAt.IsZero() {
 			return m, nil
 		}
-		s.drilling = true
-		s.drillTraceID = row.TraceID
-		s.generation++
-		s.drill = spanViewState{open: true, loading: true}
-		s.drillSearch = &searchController{}
-		ctx := m.ctx
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		ctx = s.drillSearch.start(ctx)
-		query, gen := m.config.Spans, s.generation
-		return m, func() tea.Msg {
-			deadline, cancel := context.WithTimeout(ctx, 25*time.Second)
-			defer cancel()
-			result, err := query(deadline, row.TraceID, row.TraceAt)
-			if ctx.Err() != nil {
-				return nil
-			}
-			return investigationTraceMsg{gen, result, err}
-		}
+		return m.drillInvestigationTrace(row.TraceID, row.TraceAt)
 	}
 	return m, nil
+}
+
+func (m model) saveIncident(req InvestigationRequest) (tea.Model, tea.Cmd) {
+	s := &m.investigation
+	if s.loading || s.bookmarkPending || m.config.SaveInvestigation == nil ||
+		(req.Workload == "" && req.Service == "") {
+		return m, nil
+	}
+	s.bookmarkPending = true
+	gen, save := s.generation, m.config.SaveInvestigation
+	return m, func() tea.Msg {
+		id, err := save(req)
+		return investigationBookmarkMsg{gen, id, err}
+	}
+}
+
+type investigationBookmarkMsg struct {
+	generation int
+	id         string
+	err        error
+}
+
+func (m model) receiveInvestigationBookmark(msg investigationBookmarkMsg) model {
+	s := &m.investigation
+	if s.open && s.generation == msg.generation {
+		s.bookmarkPending = false
+		s.copyNotice = "Saved bookmark " + msg.id
+		if msg.err != nil {
+			s.copyNotice = "Bookmark not saved: " + msg.err.Error()
+		}
+	}
+	return m
+}
+
+func (m model) drillInvestigationTrace(id string, at time.Time) (tea.Model, tea.Cmd) {
+	s := &m.investigation
+	s.drilling = true
+	s.drillTraceID = id
+	s.generation++
+	s.bookmarkPending = false
+	s.drill = spanViewState{open: true, loading: true}
+	s.drillSearch = &searchController{}
+	ctx := m.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = s.drillSearch.start(ctx)
+	query, gen := m.config.Spans, s.generation
+	return m, func() tea.Msg {
+		deadline, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		result, err := query(deadline, id, at)
+		if ctx.Err() != nil {
+			return nil
+		}
+		return investigationTraceMsg{gen, result, err}
+	}
 }
 
 func investigationTarget(r InvestigationRequest) string {
@@ -379,8 +442,14 @@ func (m model) renderInvestigation() string {
 	if m.config.InvestigateDeployments != nil {
 		footer = "D deployments | " + footer
 	}
+	if m.config.SaveInvestigation != nil {
+		footer = "B bookmark | " + footer
+	}
+	if r.TraceID != "" && !r.TraceAt.IsZero() && m.config.Spans != nil {
+		footer = "T original trace | " + footer
+	}
 	if s.copyNotice != "" {
-		footer = s.copyNotice + " | " + footer
+		lines = append([]string{cleanSpanText(s.copyNotice)}, lines...)
 	}
 	return m.panel("Investigate", strings.Join(lines, "\n"), footer)
 }
