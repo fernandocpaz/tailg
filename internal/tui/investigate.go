@@ -53,6 +53,10 @@ type investigationTraceMsg struct {
 	err        error
 }
 
+func (m model) investigationFromIssue() bool {
+	return m.issueOpen && m.detailRecord == nil && !m.traceOpen
+}
+
 func (m model) investigationAnchor() (InvestigationRequest, time.Time) {
 	if m.traceOpen && m.detail == "" && m.spanState.open {
 		rows := m.spanRows()
@@ -61,11 +65,11 @@ func (m model) investigationAnchor() (InvestigationRequest, time.Time) {
 			return InvestigationRequest{Workload: span.WorkloadName, Service: span.ServiceName, Cluster: span.ClusterName, Namespace: span.NamespaceName, TraceID: m.traceID}, span.Start
 		}
 	}
-	if m.issueOpen {
+	if m.investigationFromIssue() {
 		issues := m.activeIssues()
 		if m.issueIndex >= 0 && m.issueIndex < len(issues) {
 			issue := issues[m.issueIndex]
-			return InvestigationRequest{Workload: issue.Workload, TraceID: issue.TraceID}, issue.LastSeen
+			return InvestigationRequest{Workload: issue.Workload, Cluster: issue.Cluster, Namespace: issue.Namespace, TraceID: issue.TraceID}, issue.LastSeen
 		}
 		return InvestigationRequest{}, time.Time{}
 	}
@@ -111,11 +115,17 @@ func minTime(a, b time.Time) time.Time {
 func (m model) openInvestigation() (tea.Model, tea.Cmd) {
 	req, at := m.investigationAnchor()
 	req.Source = m.config.InvestigationSource
-	if req.Cluster == "" {
-		req.Cluster = m.config.InvestigationCluster
-	}
-	if req.Namespace == "" {
-		req.Namespace = m.config.Namespace
+	// Issue rows must be queried in their original scope, never the pane's.
+	if m.investigationFromIssue() {
+		req.Cluster = strings.TrimSpace(req.Cluster)
+		req.Namespace = strings.TrimSpace(req.Namespace)
+	} else {
+		if req.Cluster == "" {
+			req.Cluster = m.config.InvestigationCluster
+		}
+		if req.Namespace == "" {
+			req.Namespace = m.config.Namespace
+		}
 	}
 	req.From, req.To = investigationBounds(m.timeState.selection, m.config.DefaultLookback, at, time.Now())
 	if req.TraceID != "" {
@@ -129,6 +139,10 @@ func (m model) startInvestigation(req InvestigationRequest) (tea.Model, tea.Cmd)
 	m.investigation = investigationView{open: true, generation: gen, request: req}
 	if req.Workload == "" && req.Service == "" {
 		m.investigation.notice = "Select a log, issue, or span with a known workload or service."
+		return m, nil
+	}
+	if m.investigationFromIssue() && (req.Cluster == "" || req.Namespace == "") {
+		m.investigation.notice = "This issue has no verified cluster and namespace. Open Investigate from a matching log line with both."
 		return m, nil
 	}
 	if m.detail == "" && !m.issueOpen && !m.traceOpen {
@@ -313,7 +327,7 @@ func (m model) investigationKey(key string) (tea.Model, tea.Cmd) {
 
 func (m model) saveIncident(req InvestigationRequest) (tea.Model, tea.Cmd) {
 	s := &m.investigation
-	if s.loading || s.bookmarkPending || m.config.SaveInvestigation == nil ||
+	if s.loading || s.bookmarkPending || m.config.SaveInvestigation == nil || req.Cluster == "" || req.Namespace == "" ||
 		(req.Workload == "" && req.Service == "") {
 		return m, nil
 	}
