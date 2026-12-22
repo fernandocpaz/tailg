@@ -154,8 +154,19 @@ func levelStyle(level string) (string, string) {
 	}
 }
 
-var bracketedLevel = regexp.MustCompile(`(?i)\[(?:[^\]]+\s)?(WRN|ERR|FTL|FATAL|CRIT|CRITICAL|INF|DBG|VRB|WARN|WARNING|ERROR|INFO|INFORMATION|DEBUG|VERBOSE|TRACE|TRC)\]`)
-var plainLevel = regexp.MustCompile(`(?i)^\s*(WRN|ERR|FTL|FATAL|CRIT|CRITICAL|INF|DBG|VRB|WARN|WARNING|ERROR|INFO|INFORMATION|DEBUG|VERBOSE|TRACE|TRC)(?:\s+|:\s*|$)`)
+const (
+	logDatePattern = `(?:\d{4}-\d{2}-\d{2}[ T])?`
+	// Try the level first so "13:02:47 ERR Warning ..." retains "Warning".
+	logZonePattern = `(?:\s+[[:alpha:]]+|\s*(?:Z|[+-]\d{2}:\d{2}))??`
+
+	// LogTimePattern captures only the wall clock. Log ordering uses ObservedAt.
+	LogTimePattern = logDatePattern + `(\d{2}:\d{2}:\d{2}(?:\.\d+)?)` + logZonePattern
+	// LogLevelPattern matches the supported text log levels.
+	LogLevelPattern = `(?:WRN|ERR|FTL|FATAL|CRIT|CRITICAL|INF|DBG|VRB|WARN|WARNING|ERROR|INFO|INFORMATION|DEBUG|VERBOSE|TRACE|TRC)`
+)
+
+var bracketedLevel = regexp.MustCompile(`(?i)\[(?:[^\]]+\s)?(` + LogLevelPattern + `)\]`)
+var plainLevel = regexp.MustCompile(`(?i)^\s*(` + LogLevelPattern + `)(?:\s+|:\s*|$)`)
 var trailingPropertyList = regexp.MustCompile(`^(?:[A-Za-z_@][A-Za-z0-9_.@-]*=\S+)(?:\s+[A-Za-z_@][A-Za-z0-9_.@-]*=\S+)*$`)
 // Preserve explicitly labeled response payload JSON in log messages.
 var logBodyLabel = regexp.MustCompile(`(?i)\b(?:body|payload|response[ _-]*body)\s*:\s*$`)

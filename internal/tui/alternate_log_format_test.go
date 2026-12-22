@@ -29,3 +29,47 @@ func TestLevelFirstBracketedTimestampColumns(t *testing.T) {
 		t.Fatalf("pod-prefixed format failed: %+v", columns)
 	}
 }
+
+func TestLogPrefixColumns(t *testing.T) {
+	for _, tt := range []struct {
+		line, pod, clock, level, message string
+	}{
+		{"[2026-12-22 13:02:47.254 EST ERR] msg", "", "13:02:47.254", "ERR", "msg"},
+		{"[2026-12-22 13:02:47.254 EDT ERR] msg", "", "13:02:47.254", "ERR", "msg"},
+		{"[2026-12-22 13:02:47.254 UTC ERR] msg", "", "13:02:47.254", "ERR", "msg"},
+		{"[2026-12-22 13:02:47.254 Z ERR] msg", "", "13:02:47.254", "ERR", "msg"},
+		{"[2026-12-22 13:02:47.254 -05:00 ERR] msg", "", "13:02:47.254", "ERR", "msg"},
+		{"[2026-12-22 13:02:47.254 ERR] msg", "", "13:02:47.254", "ERR", "msg"},
+		{"[2026-12-22 13:02:47 EST ERR] msg", "", "13:02:47", "ERR", "msg"},
+		{"[2026-12-22T13:02:47Z ERR] msg", "", "13:02:47", "ERR", "msg"},
+		{"[2026-12-22T13:02:47.254+05:30 ERR] msg", "", "13:02:47.254", "ERR", "msg"},
+		{"[13:02:47 EST ERR] msg", "", "13:02:47", "ERR", "msg"},
+		{"[pod] [2026-12-22 13:02:47.254 EST ERR] msg", "pod", "13:02:47.254", "ERR", "msg"},
+		{"[13:02:47 INF] msg", "", "13:02:47", "INF", "msg"},
+		{"13:02:47 [INF] msg", "", "13:02:47", "INF", "msg"},
+		{"[2026-12-22 13:02:47 EST ERR] [orders] due 2026-12-23", "", "13:02:47", "ERR", "[orders] due 2026-12-23"},
+	} {
+		got := parseLogColumns(tt.line, tt.pod != "")
+		if got.time != tt.clock || got.level != tt.level || got.message != tt.message || got.pod != tt.pod {
+			t.Errorf("parseLogColumns(%q) = %+v, want %+v", tt.line, got, tt)
+		}
+	}
+}
+
+func TestDatedLogLevelColumns(t *testing.T) {
+	for _, tt := range []struct{ levels, want string }{
+		{"ERR ERROR FTL FATAL CRIT CRITICAL", "ERR"},
+		{"WRN WARN WARNING", "WRN"},
+		{"INF INFO INFORMATION", "INF"},
+		{"DBG DEBUG", "DBG"},
+		{"VRB VERBOSE", "VRB"},
+		{"TRC TRACE", "TRC"},
+	} {
+		for _, level := range strings.Fields(tt.levels) {
+			line := "[2026-12-22 13:02:47.254 EST " + level + "] msg"
+			if got := parseLogColumns(line, false); got.level != tt.want || got.message != "msg" {
+				t.Errorf("parseLogColumns(%q) = %+v, want level %q and msg", line, got, tt.want)
+			}
+		}
+	}
+}

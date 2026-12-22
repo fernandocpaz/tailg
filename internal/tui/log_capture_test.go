@@ -59,3 +59,30 @@ func TestLogCaptureKeepsFormattedBatchesBeyondBuffer(t *testing.T) {
 		}
 	}
 }
+
+func TestDatedPrefixPreservedInInspectorAndCapture(t *testing.T) {
+	const raw = "[2026-12-22 13:02:47.254 EST ERR] OrderWorker: The database is not available."
+	event := core.LogEvent{Pod: "pod", Message: raw}
+	rows := core.RecordsForEvent(core.Formatter{ShowPod: true}, event, false)
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows, want one", len(rows))
+	}
+	row := renderRecordRow(rows[0], "", false, 160, true, false)
+	if !strings.Contains(row, "13:02:47.254") || strings.Contains(row, "EST") || strings.Contains(row, "2026-12-22") {
+		t.Errorf("unexpected displayed prefix in %q", row)
+	}
+	if !strings.HasSuffix(recordDetails(rows[0]), raw) {
+		t.Error("inspector lost the original prefix")
+	}
+	var output strings.Builder
+	if err := agent.NewLogCapture(&output, "test", "default").WriteBatch([][]core.LogRecord{rows}); err != nil {
+		t.Fatal(err)
+	}
+	var captured struct{ Raw string }
+	if err := json.Unmarshal([]byte(output.String()), &captured); err != nil {
+		t.Fatal(err)
+	}
+	if captured.Raw != raw {
+		t.Errorf("captured raw line = %q, want %q", captured.Raw, raw)
+	}
+}
