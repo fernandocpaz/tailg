@@ -19,7 +19,7 @@ const (
 
 var heartbeatMarker = regexp.MustCompile(`(?i)\bHeartbeat\s*:`)
 var heartbeatField = regexp.MustCompile(`\b([A-Za-z][A-Za-z0-9]*)=([^\s]+)`)
-var heartbeatClock = regexp.MustCompile(`\[(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:\s+[A-Za-z]+)?\]`)
+var heartbeatClock = regexp.MustCompile(`\[` + logDatePattern + `(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?` + logZonePattern + `(?:\s+[A-Za-z]+)?\]`)
 
 func IsHeartbeat(message string) bool { return heartbeatMarker.MatchString(message) }
 

@@ -239,9 +239,9 @@ var (
 )
 
 var (
-	bracketTimeLevelPattern = regexp.MustCompile(`^\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+([[:alpha:]]+)\]\s*`)
+	bracketTimeLevelPattern = regexp.MustCompile(`^\[` + core.LogTimePattern + `\s+([[:alpha:]]+)\]\s*`)
 	plainTimeLevelPattern   = regexp.MustCompile(`^(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+\[([[:alpha:]]+)\]\s*`)
-	levelBracketTimePattern = regexp.MustCompile(`(?i)^(ERR|ERROR|FTL|FATAL|CRIT|CRITICAL|WRN|WARN|WARNING|INF|INFO|INFORMATION|DBG|DEBUG|VRB|VERBOSE|TRACE|TRC)\s+\[(\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]\s*`)
+	levelBracketTimePattern = regexp.MustCompile(`(?i)^(` + core.LogLevelPattern + `)\s+\[` + core.LogTimePattern + `\]\s*`)
 	leadingBracketPattern   = regexp.MustCompile(`^\[([^\]]+)\]\s*`)
 )
 
