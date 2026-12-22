@@ -193,6 +193,11 @@ type detectedIssue struct {
 	search      string
 }
 
+const issueTimeLevel = LogTimePattern + `\s+` + LogLevelPattern
+
+// Try the timestamp before the optional pod so a second prefix stays in the message.
+var issueLogPrefix = regexp.MustCompile(`(?i)^(?:\[[^\]]+\]\s*)??(?:\[` + issueTimeLevel + `\]|` + issueTimeLevel + `\b)\s*`)
+
 var (
 	issueHTTP5xxPattern = regexp.MustCompile(`(?i)\b(http(/[0-9.]+)?\s+|status(\s+code)?\s*[=:]?\s*|responded\s+)(5\d\d)\b`)
 	issueException      = regexp.MustCompile(`(?i)\b[A-Za-z_][A-Za-z0-9_.]*(Exception|Error)\b`)
@@ -205,7 +210,6 @@ var (
 	issueZeroCounter    = regexp.MustCompile(`(?i)\b(errors?|failed|failures?|faults?|dlq)\s*[=:]\s*0\b`)
 	issueNegation       = regexp.MustCompile(`(?i)\bno\s+(errors?|failures?|faults?)\b`)
 	issueLeadingLevel   = regexp.MustCompile(`(?i)^\s*(ERR|ERROR|FATAL|CRIT|CRITICAL|WRN|WARN|WARNING)(\s+|:\s*|$)`)
-	issueLogPrefix      = regexp.MustCompile(`(?i)^(\[[^\]]+\]\s*)?(\[?\d{2}:\d{2}:\d{2}(\.\d+)?\s+(ERR|ERROR|WRN|WARN|WARNING|INF|INFO|DBG|DEBUG|VRB|VERBOSE|TRC|TRACE)\]?\s*)`)
 	issueGUID           = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	issueLongHex        = regexp.MustCompile(`(?i)\b[0-9a-f]{12,}\b`)
 	issueNumber         = regexp.MustCompile(`\b\d+(\.\d+)?\b`)
@@ -518,8 +522,8 @@ func cleanIssueSummary(message string) string {
 	return issueWhitespace.ReplaceAllString(strings.TrimSpace(message), " ")
 }
 
+// Truncation, search and fingerprinting consume an already cleaned summary.
 func truncateIssueSummary(message string) string {
-	message = cleanIssueSummary(message)
 	runes := []rune(message)
 	if len(runes) > 110 {
 		return string(runes[:109]) + "…"
@@ -558,7 +562,7 @@ func issueSearchTerm(summary, kind string) string {
 			return match
 		}
 	}
-	runes := []rune(cleanIssueSummary(summary))
+	runes := []rune(summary)
 	if len(runes) > 72 {
 		runes = runes[:72]
 	}
@@ -566,7 +570,7 @@ func issueSearchTerm(summary, kind string) string {
 }
 
 func issueFingerprint(summary string) string {
-	value := strings.ToLower(cleanIssueSummary(summary))
+	value := strings.ToLower(summary)
 	value = issueGUID.ReplaceAllString(value, "{id}")
 	value = issueLongHex.ReplaceAllString(value, "{id}")
 	value = issueNumber.ReplaceAllString(value, "#")
