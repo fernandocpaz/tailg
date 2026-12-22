@@ -18,7 +18,7 @@ import (
 type Span struct{
  ID,ParentID,Name,Service,Kind,Status,StatusMessage string
  HTTPStatus,Method,Path,DBSystem,MessagingSystem,SQLStatement string
- ServiceName, ClusterName, NamespaceName string
+ ServiceName, ClusterName, NamespaceName, WorkloadName string
  Start,End time.Time
 }
 type SpanResult struct{
@@ -215,6 +215,7 @@ func(m model)renderSpans()string{
   if span.SQLStatement != "" && s.result.SQLHistory != nil {
    footer = "H query history | " + footer
   }
+  if m.investigation.drilling { footer = "↑↓ scroll | Enter/Esc back" }
   if s.copyNotice != "" {
    footer = s.copyNotice + " | " + footer
   }
@@ -247,7 +248,7 @@ func(m model)renderSpans()string{
   if strings.EqualFold(span.Status,"error"){bar=renderWithColor(errorLineStyle,bar,m.config.Formatter.Color)}else if span.ID==slow.ID{bar=renderWithColor(warnStyle,bar,m.config.Formatter.Color)}else{bar=renderWithColor(okStyle,bar,m.config.Formatter.Color)}
   lines=append(lines,fit(label+" "+bar+" "+duration))
  }
- return m.panel(title,strings.Join(lines,"\n"),"Tab logs | ↑↓ select | Enter details | Space expand/collapse | L span logs | R reload | Esc close")
+ footer:="Tab logs | ↑↓ select | Enter details | Space expand/collapse | L span logs | R reload | Esc close";if m.config.Investigate!=nil{footer="Alt+I investigate | "+footer};if m.investigation.drilling{footer="↑↓ select | Enter details | Space expand/collapse | Esc back"};return m.panel(title,strings.Join(lines,"\n"),footer)
 }
 func(m model)updateSpanKey(key string)(tea.Model,tea.Cmd){
  s:=&m.spanState;rows:=m.spanRows()

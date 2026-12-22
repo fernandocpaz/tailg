@@ -89,6 +89,7 @@ type LogEvent struct {
     HTTPDuration time.Duration
     HasHTTPDuration bool
 	Workload   string // verified controller identity, optional for legacy callers
+	Namespace, Cluster string // optional provider scope
 	Pod        string
 	Container  string
 	Message    string
