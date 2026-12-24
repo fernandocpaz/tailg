@@ -89,6 +89,7 @@ type resourceDetailMsg struct {
 type sharedFilterTick time.Time
 
 type model struct {
+	terminal terminalPanel
     exclusions exclusionState
 	updates         updateState
 	errorLogs       errorLogsState
@@ -326,12 +327,19 @@ func (m model) Init() tea.Cmd {
 func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	updated, cmd := m.update(message)
 	if next, ok := updated.(model); ok && m.wantsMouse() != next.wantsMouse() {
+		if next.terminal.session != nil {
+			// The shell command runs until exit, so release mouse capture first.
+			return next, tea.Sequence(next.defaultMouseCommand(), cmd)
+		}
 		return next, tea.Sequence(cmd, next.defaultMouseCommand())
 	}
 	return updated, cmd
 }
 
 func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
+	if handled, cmd := m.terminal.update(message); handled {
+		return m, cmd
+	}
     if m.exclusions.open {
         if key,ok:=message.(tea.KeyMsg);ok{return m.updateExclusions(key)}
     }
@@ -371,9 +379,6 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case terminalClosed:
 		if msg.err != nil {
 			m.notice = "Terminal: " + pickerErrorSummary(msg.err)
-		}
-		if m.wantsMouse() {
-			return m, m.defaultMouseCommand()
 		}
 		return m, nil
     case timeRangeMsg:
@@ -635,7 +640,8 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+t":
 			if m.config.KubectlTerminal {
 				m.notice = ""
-				return m, openTerminal(m.config.KubeContext, m.config.Namespace)
+				cmd := m.terminal.open(m.ctx, m.config.KubeContext, m.config.Namespace, m.width, m.height)
+				return m, cmd
 			}
 			return m, nil
         case "f12":
@@ -874,10 +880,17 @@ func (m model) View() string {
 		return m.renderDetail()
 	}
 	height := m.logHeight()
+	if m.terminal.session != nil {
+		height = max(1, m.height/3-1)
+	}
 	highlight := m.state.Highlight()
 	visible := m.state.RenderRecords(func(records core.LogRecordView) []string {
 		return renderLogTimelineRows(records, highlight, m.selected, height, m.width, m.config.Formatter.ShowPod, m.config.Formatter.Color, m.followsLive, time.Now(), m.config.TraceMarkers)
 	})
+	if m.terminal.session != nil {
+		top := m.renderHeader() + "\n" + strings.Join(visible, "\n")
+		return m.terminal.view(top, m.width, m.height)
+	}
 	for len(visible) < height {
 		visible = append(visible, "")
 	}

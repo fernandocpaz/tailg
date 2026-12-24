@@ -132,7 +132,7 @@ func (m pickerModel) pickerHelpModal() (string, int) {
 		body = append(body, "")
 	}
 	if !m.external {
-		body = append(body, pickerWrapLines([]string{"T or Ctrl+T opens a local shell in the selected context and namespace. Type exit to return."}, inner)...)
+		body = append(body, pickerWrapLines([]string{"T or Ctrl+T opens an embedded shell below the picker. Ctrl+T or exit closes it."}, inner)...)
 	}
 	body = append(body, pickerWrapLines([]string{
 		"Enter opens marked applications, or the highlighted row when nothing is marked.",
