@@ -134,8 +134,8 @@ func TestPickerF9IgnoresStaleAndIncompleteMetrics(t *testing.T) {
 	}
 	changed,_=m.Update(pickerChartsKey("m"))
 	m=changed.(pickerModel)
-	if m.monitorEnabled || m.charts.resources!=nil || m.charts.logs!=nil {
-		t.Fatal("stopping monitor should clear chart history")
+	if m.monitorEnabled || len(m.charts.resources["api"])!=2 {
+		t.Fatal("stopping monitor should preserve chart history")
 	}
 	if !strings.Contains(ansi.Strip(m.View()),"Monitor is off") {
 		t.Fatal("chart must explain how to enable collection")
@@ -159,7 +159,7 @@ func TestPickerF9CompactTerminalAndHistoryBound(t *testing.T) {
 		if ansi.StringWidth(row)>m.width {t.Fatalf("chart too wide: %q",row)}
 	}
 	at:=time.Now().Add(-15*time.Minute)
-	for i:=0;i<150;i++ {
+	for i:=0;i<pickerChartHistoryLimit+10;i++ {
 		changed,_=m.Update(namespaceMetricsResultMsg{
 			generation:m.monitorGeneration,scope:activityScope(m.kubeContext,m.namespace),
 			at:at.Add(time.Duration(i)*time.Second),

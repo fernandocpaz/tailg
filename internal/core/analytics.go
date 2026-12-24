@@ -11,8 +11,9 @@ const (
 	// AnalyticsWindow is a bounded set of fifteen wall-clock minute buckets.
 	// Partial first/last minutes mean that these figures are log observations,
 	// not authoritative service-level request rates.
-	AnalyticsWindow = 15 * time.Minute
-	analyticsMinutes = 15
+	AnalyticsWindow        = 15 * time.Minute
+	analyticsMinutes       = 15
+	analyticsRetention     = 60 // Preserve completed pages while the live window advances.
 	analyticsEndpointLimit = 64
 	analyticsOtherEndpoint = "(other endpoints)"
 )
@@ -125,7 +126,7 @@ type analyticsBucket struct {
 // RollingAnalytics uses a fixed minute-ring and at most 65 endpoint groups
 // per minute, regardless of request rate or URL cardinality.
 type RollingAnalytics struct {
-	buckets [analyticsMinutes]analyticsBucket
+	buckets [analyticsRetention]analyticsBucket
 }
 
 func NewRollingAnalytics() *RollingAnalytics { return &RollingAnalytics{} }
@@ -152,9 +153,9 @@ func (a *RollingAnalytics) ObserveAt(event LogEvent, now time.Time) bool {
 	if method == "" || path == "" || (fields.StatusCode == 0 && !fields.HasDuration) {
 		return false
 	}
-	index := int((minute.Unix() / 60) % analyticsMinutes)
+	index := int((minute.Unix() / 60) % analyticsRetention)
 	if index < 0 {
-		index += analyticsMinutes
+		index += analyticsRetention
 	}
 	bucket := &a.buckets[index]
 	if bucket.endpoints == nil || bucket.minute != minute.Unix() {
@@ -191,32 +192,47 @@ func (a *RollingAnalytics) Snapshot(now time.Time) AnalyticsSnapshot {
 // SnapshotWindow scopes summary and endpoint groups to 5 or 15 calendar-minute
 // buckets while preserving both five-minute baselines for anomaly comparison.
 func (a *RollingAnalytics) SnapshotWindow(now time.Time, windowMinutes int) AnalyticsSnapshot {
+	return a.SnapshotWithHistory(now, windowMinutes, nil)
+}
+
+// SnapshotWithHistory selects one observation per minute. Retained logs and
+// the live stream can overlap, so use the fuller bucket and never sum them.
+func (a *RollingAnalytics) SnapshotWithHistory(now time.Time, windowMinutes int, history *RollingAnalytics) AnalyticsSnapshot {
 	if windowMinutes != 5 {
 		windowMinutes = analyticsMinutes
 	}
-	snapshot := AnalyticsSnapshot{Window: time.Duration(windowMinutes)*time.Minute, Minutes: make([]AnalyticsMinute, 0, windowMinutes)}
-	if a == nil {
+	snapshot := AnalyticsSnapshot{Window: time.Duration(windowMinutes) * time.Minute, Minutes: make([]AnalyticsMinute, 0, windowMinutes)}
+	if a == nil && history == nil {
 		return snapshot
 	}
 	current := now.UTC().Truncate(time.Minute)
 	endpoints := make(map[string]*AnalyticsCounts)
 	for offset := analyticsMinutes - 1; offset >= 0; offset-- {
 		minute := current.Add(-time.Duration(offset) * time.Minute)
-		index := int((minute.Unix() / 60) % analyticsMinutes)
+		index := int((minute.Unix() / 60) % analyticsRetention)
 		if index < 0 {
-			index += analyticsMinutes
+			index += analyticsRetention
 		}
 		var counts AnalyticsCounts
-		bucket := &a.buckets[index]
-		if bucket.endpoints != nil && bucket.minute == minute.Unix() {
+		var bucket *analyticsBucket
+		for _, source := range []*RollingAnalytics{a, history} {
+			if source == nil {
+				continue
+			}
+			b := &source.buckets[index]
+			if b.minute == minute.Unix() && b.endpoints != nil && (bucket == nil || b.counts.Requests > bucket.counts.Requests) {
+				bucket = b
+			}
+		}
+		if bucket != nil {
 			counts = bucket.counts
 			if offset < windowMinutes {
 				for key, partial := range bucket.endpoints {
-				counter := endpoints[key]
-				if counter == nil {
-					counter = &AnalyticsCounts{}
-					endpoints[key] = counter
-				}
+					counter := endpoints[key]
+					if counter == nil {
+						counter = &AnalyticsCounts{}
+						endpoints[key] = counter
+					}
 					counter.add(*partial)
 				}
 			}

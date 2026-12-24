@@ -236,6 +236,7 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
                 return m,m.toggleExternalMonitor()
             }else if keyMatches(key,pickerKeys.charts){
                 if len(m.apps)==0{return m,nil}
+                m.charts.page=chartPage{}
                 m.charts.open=true
                 m.charts.grid=true
                 m.charts.metric=0
@@ -282,6 +283,31 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	switch msg := message.(type) {
+	case chartResult:
+		m.charts.page.accept(msg)
+		return m, nil
+	case chartMetricsMsg:
+		if msg.request != nil && msg.request == m.charts.page.request {
+			m.charts.prom = msg.points
+			m.charts.promStatus = "Prometheus"
+			if msg.err != nil {
+				m.charts.promStatus = "Prometheus unavailable"
+			} else if len(msg.points) == 0 {
+				m.charts.promStatus = "No Prometheus samples"
+			}
+		}
+		return m, nil
+	case cachedChartMsg:
+		if msg.request != nil && msg.request == m.charts.page.request {
+			m.charts.cached = msg.points
+			m.charts.cacheReadError = msg.err != nil
+		}
+		return m, nil
+	case chartCacheWriteMsg:
+		if msg.scope == activityScope(m.kubeContext, m.namespace) {
+			m.charts.cacheWriteError = msg.err != nil
+		}
+		return m, nil
 	case terminalClosed:
 		if msg.err != nil {
 			m.note = "Terminal: " + pickerErrorSummary(msg.err)
@@ -316,15 +342,19 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.inventoryBusy = false
-		var toastCmd tea.Cmd
+		var toastCmd, chartCmd tea.Cmd
 		if m.confirmRun == nil {
 			toastCmd = m.detectDeployments(msg.apps, msg.err)
+			previous := m.chartApp()
 			m.refreshApps(msg)
+			if m.charts.open && previous != m.chartApp() {
+				chartCmd = m.loadPickerPage()
+			}
 			if m.selection != nil && m.selection.pods != nil {
 				m.selection.pods.refreshPods(msg)
 			}
 		}
-		return m, tea.Batch(m.pickerRefreshAfter(), toastCmd)
+		return m, tea.Batch(m.pickerRefreshAfter(), toastCmd, chartCmd)
 	}
 
 	// Preserve the prior counters for warning trends, then apply each pod's
@@ -351,7 +381,7 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			result.scope == activityScope(m.kubeContext,m.namespace) {
 			_,cmd := m.podMonitorState.update(message,m.pickerMonitorRows(),m.kubeContext,m.namespace)
 			m.recordPickerMetrics(result)
-			return m,cmd
+			return m, tea.Batch(cmd, m.saveChartCache(result.at))
 		}
 	}
 	if handled, cmd := m.podMonitorState.update(message, m.pickerMonitorRows(), m.kubeContext, m.namespace); handled {
@@ -418,7 +448,8 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case keyMatches(key, pickerKeys.nodes):
 			return m,m.openNodeDiagnostics()
 		case keyMatches(key, pickerKeys.charts):
-			return m,m.openPickerCharts()
+			cmd := m.openPickerCharts()
+			return m, cmd
 		case keyMatches(key, pickerKeys.quit):
 			m.podMonitorState.stop()
 			m.result.Action = PickerQuit

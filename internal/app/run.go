@@ -469,7 +469,8 @@ pickAgain:
 			}
 			records, traceErr := runner.CompleteTrace(traceCtx, current, options.Since, formatter, traceID, options.BufferLines)
 			return records, errors.Join(inventoryErr, traceErr)
-		}, ErrorLogs: runner.PodErrorLogs, LogDetails: runner.LogDetails, ExplainReplicas: runner.ExplainReplicas, MappedResources: runner.MappedResources, ResourceDetail: runner.ResourceDetail})
+		}, ChartLogs: kube.NewRunner(valueOr(effectiveNamespace, contextNamespace), effectiveContext).ChartLogs,
+		ErrorLogs: runner.PodErrorLogs, LogDetails: runner.LogDetails, ExplainReplicas: runner.ExplainReplicas, MappedResources: runner.MappedResources, ResourceDetail: runner.ResourceDetail})
 	if closeErr := closeCapture(); closeErr != nil {
 		fmt.Fprintf(stderr, "close log file: %v\n", closeErr)
 		return 1

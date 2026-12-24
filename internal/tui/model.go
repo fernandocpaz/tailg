@@ -36,6 +36,7 @@ type Config struct {
 	AISettings      ai.Config
 	AIProblem       string
 	Updates         *update.Client
+	ChartLogs       chartLogReader
 	ErrorLogs       func(context.Context, string) ([][]core.LogEvent, error)
 	LogDetails      func(context.Context, core.LogEvent) ([]core.LogEvent, error)
 	ExplainReplicas func(context.Context, string) (core.ReplicaExplanation, error)
@@ -149,6 +150,7 @@ type model struct {
 	issues          *core.IssueRadar
 	analytics       *core.RollingAnalytics
 	analyticsOpen   bool
+	analyticsPage   chartPage
 	analyticsWindowMinutes int
 	analyticsMetric int
 	analyticsGrid bool
@@ -461,6 +463,9 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case traceMsg:
 		return m.updateTraceResult(msg)
+	case chartResult:
+		m.analyticsPage.accept(msg)
+		return m, nil
 	case sqlHistoryMsg:
 		return m.receiveSQLHistory(msg), nil
 	case spanResultMsg:
@@ -587,6 +592,7 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.securityRadarOpen = false
 			} else if m.analyticsOpen {
 				m.analyticsOpen = false
+				m.analyticsPage.stop()
 			} else if m.issueOpen {
 				m.issueOpen = false
 			} else if m.freshnessOpen {
@@ -708,7 +714,9 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.analyticsMetric=0
 			m.analyticsEndpointExpanded=false
 			m.analyticsEndpointOffset=0
-			return m, nil
+			m.analyticsPage = chartPage{}
+			cmd := m.loadAnalytics()
+			return m, cmd
 		case "f11":
             if m.config.CleanLogs {
                 m.state.SetHideRoutineNoise(!m.state.HideRoutineNoise())
