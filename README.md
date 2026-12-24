@@ -500,6 +500,31 @@ lines. Scrolling and interactive searches do not change what gets recorded.
 Use `--no-live-filter` for capture with plain console output or `--no-follow`
 for a one-time snapshot. The file extension is optional.
 
+### Local kubectl terminal (Ctrl+T)
+
+Press **Ctrl+T** from the application picker or live logs. **T** also works
+in the picker. The same window opens a local shell with the selected context
+and namespace as defaults. The banner shows both before you run a command.
+
+```sh
+kubectl config current-context
+kubectl get pods -o wide
+kubectl get events --sort-by=.metadata.creationTimestamp
+kubectl describe pod my-pod
+exit
+```
+
+Type `exit` to resume the same view. Tailg pauses UI updates while the shell
+has the terminal. The picker refreshes on return. The shell uses PowerShell
+on Windows and Bash (or `/bin/sh`) on Linux, WSL and macOS. It skips user
+startup profiles and exposes `TAILG_CONTEXT` and `TAILG_NAMESPACE`.
+
+Tailg adds a temporary context to the shell's `KUBECONFIG` and removes it
+when the shell closes. Opening it leaves your saved configuration unchanged.
+Commands run with your normal permissions. Explicit flags can override the
+defaults, and commands that edit kubeconfig or cluster resources can persist
+changes. This shortcut is available only for Kubernetes log sources.
+
 ## AI-assisted error explanations (optional)
 
 Press **A** on a full log entry. If AI is not configured, tailg opens the
@@ -766,6 +791,7 @@ the view is paused or the service is quiet.
 
 | Key | Action |
 | --- | --- |
+| `Ctrl+T` | Open the local kubectl terminal. Type `exit` to return. |
 | `F1` | Toggle between context view and matching lines only |
 | `F2` | Browse ConfigMaps and Secrets mapped into the pod |
 | `F3` | Fetch the selected pod's complete retained ERR / FTL logs, grouped by date |

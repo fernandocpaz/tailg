@@ -436,7 +436,11 @@ pickAgain:
 	if logFile != "" {
 		title += " | Recording: " + logFile
 	}
-	err = tui.Run(ctx, tui.Config{Updates: updates, AI: aiClient, AISettings: aiConfig, AIProblem: aiProblem, Title: title, Namespace: effectiveNamespace, KubeContext: effectiveContext, Target: resolvedTarget, Items: items, Formatter: formatter, HeartbeatWindow: options.HeartbeatWindow, RefreshInterval: options.RefreshInterval, BufferLines: options.BufferLines, FilterFile: options.FilterFile, Version: BuildDescription(),
+	err = tui.Run(ctx, tui.Config{
+		Updates: updates, AI: aiClient, AISettings: aiConfig, AIProblem: aiProblem, Title: title,
+		Namespace: valueOr(effectiveNamespace, contextNamespace), KubeContext: effectiveContext, KubectlTerminal: true,
+		Target: resolvedTarget, Items: items, Formatter: formatter, HeartbeatWindow: options.HeartbeatWindow,
+		RefreshInterval: options.RefreshInterval, BufferLines: options.BufferLines, FilterFile: options.FilterFile, Version: BuildDescription(),
 		CaptureLogs: captureLogs, RecordingPath: logFile,
 		Stream: func(streamCtx context.Context, item core.InventoryItem, cursor *core.LogCursor, events chan<- core.LogEvent) error {
 			visible := func(message string) bool {
