@@ -59,12 +59,21 @@ func (p terminalPanel) view(top string, width, height int) string {
 		title += fmt.Sprintf("   ↑ %d lines", p.frame.offset)
 	}
 	lines[above] = title + dimStyle.Render(" "+strings.Repeat("─", max(0, width-lipgloss.Width(title)-1)))
-	if p.frame.lines == nil {
-		lines[above+1] = "Opening shell…"
-	} else {
-		copy(lines[above+1:height-1], p.frame.lines)
+	start := above + 1
+	if p.actions != nil {
+		hints := p.actions.lines(width)
+		start += copy(lines[start:height-2], hints)
 	}
-	lines[height-1] = dimStyle.Render("Ctrl+T close shell  ·  Ctrl+C interrupt  ·  PgUp/PgDn scroll  ·  ↑↓ history")
+	if p.frame.lines == nil {
+		lines[start] = "Opening shell…"
+	} else {
+		copy(lines[start:height-1], p.frame.lines)
+	}
+	footer := "Ctrl+T close shell  ·  Ctrl+C interrupt  ·  PgUp/PgDn scroll  ·  ↑↓ history"
+	if p.actions != nil {
+		footer = "Ctrl+T close shell  ·  Choose a shortcut or type a command"
+	}
+	lines[height-1] = dimStyle.Render(footer)
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, width, "")
 	}

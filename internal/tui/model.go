@@ -640,7 +640,7 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+t":
 			if m.config.KubectlTerminal {
 				m.notice = ""
-				cmd := m.terminal.open(m.ctx, m.config.KubeContext, m.config.Namespace, m.width, m.height)
+				cmd := m.terminal.open(m.ctx, m.config.KubeContext, m.config.Namespace, m.width, m.height, m.logTerminalActions())
 				return m, cmd
 			}
 			return m, nil

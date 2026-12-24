@@ -153,9 +153,17 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 			selected.selector = selector
 		}
 		ready, total := readyCounts(pod)
+		sidecars := podSidecars(pod)
+		sidecarNames := slices.Sorted(maps.Keys(sidecars))
+		var containers []string
+		for _, raw := range sliceValue(mapValue(pod["spec"])["containers"]) {
+			if name := stringValue(mapValue(raw)["name"]); name != "" && !sidecars[name] {
+				containers = append(containers, name)
+			}
+		}
 		selected.podChoices = append(selected.podChoices, core.PodChoice{
 			Name: name, Ready: fmt.Sprintf("%d/%d", ready, total), Phase: podPhase(pod), StartedAt: podStartedAt(pod),
-			Sidecars: slices.Sorted(maps.Keys(podSidecars(pod))),
+			Sidecars: sidecarNames, Containers: append(containers, sidecarNames...),
 		})
 		if total > 0 && ready == total {
 			selected.readyPods++

@@ -507,6 +507,26 @@ in the picker. Tailg keeps the picker or live logs visible and updating above
 an interactive shell. The divider shows the context and namespace that
 `kubectl` uses by default.
 
+The terminal starts on the selected log line's pod and container. In the
+picker it uses the highlighted workload and prefers a running replica.
+The displayed target stays fixed as logs arrive. Press **←/→** to change
+pods or **Tab / Shift+Tab** to cycle through containers, including sidecars.
+
+| Opening shortcut | Action |
+| --- | --- |
+| `F1` / `F2` | Exec into the displayed container with `sh` / `bash` |
+| `F3` | Describe the pod |
+| `F4` | Show the pod's events in creation order |
+| `F5` | Show the last 200 timestamped lines from the previous container instance |
+| `F6` | Show CPU and memory usage per container |
+| `F7` | List all pods in the namespace with node and IP details |
+
+Press a shortcut to run it immediately, or type any command. After the
+first input, keys go to the shell, including inside an exec session. Use
+`exit` to leave the pod. Close and reopen the panel with `Ctrl+T` to choose
+another shortcut. Exec requires a shell in the image and permission to
+exec. CPU and memory use the Kubernetes Metrics API.
+
 ```sh
 kubectl config current-context
 kubectl get pods -o wide
