@@ -1,20 +1,18 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/fernandocpaz/tailg/internal/app"
+	"github.com/fernandocpaz/tailg/internal/platform"
 )
 
 func main() {
 	// Capture before updating: a renamed running image may later report the
 	// backup path from os.Executable on Unix.
 	executable, _ := os.Executable()
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := platform.InterruptContext()
 	defer cancel()
 	command := app.NewCommand(ctx, os.Stdin, os.Stdout, os.Stderr)
 	if err := command.Execute(); err != nil {

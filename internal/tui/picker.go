@@ -278,6 +278,13 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	switch msg := message.(type) {
+	case terminalClosed:
+		if msg.err != nil {
+			m.note = "Terminal: " + pickerErrorSummary(msg.err)
+			return m, nil
+		}
+		cmd := m.refreshPickerInventory()
+		return m, cmd
 	case startupIntroTick:
 		if !m.introActive || msg.frame != m.introFrame {
 			return m, nil
@@ -385,6 +392,12 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updatePickerHelp(key)
 		}
 		switch {
+		case keyMatches(key, pickerKeys.terminal):
+			if m.external {
+				return m, nil
+			}
+			m.note = ""
+			return m, openTerminal(m.kubeContext, m.namespace)
 		case keyMatches(key, pickerKeys.help):
 			m.helpVisible, m.helpScroll = true, 0
 		case keyMatches(key, pickerKeys.changes, pickerKeys.events, pickerKeys.timeline):

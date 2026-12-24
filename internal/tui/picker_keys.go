@@ -15,8 +15,8 @@ func pickerBinding(label, description string, keys ...string) key.Binding {
 }
 
 var pickerKeys = struct {
-	up, down, pageUp, pageDown, home, end, mark, open, file, pods          key.Binding
-	context, namespace, changes, events, timeline, nodes, charts, monitor, refresh, run, help, quit key.Binding
+	up, down, pageUp, pageDown, home, end, mark, open, file, pods                                             key.Binding
+	context, namespace, terminal, changes, events, timeline, nodes, charts, monitor, refresh, run, help, quit key.Binding
 }{
 	up:        pickerBinding("↑/k", "Move up", "up", "k"),
 	down:      pickerBinding("↓/j", "Move down", "down", "j"),
@@ -30,6 +30,7 @@ var pickerKeys = struct {
 	pods:      pickerBinding("P", "Exact pods", "p", "P"),
 	context:   pickerBinding("C", "Context", "c", "C"),
 	namespace: pickerBinding("N", "Namespace", "n", "N"),
+	terminal:  pickerBinding("T", "Terminal", "t", "T", "ctrl+t"),
 	changes:   pickerBinding("H", "Changes", "h", "H"),
 	events:    pickerBinding("E", "Events", "e", "E"),
 	timeline:  pickerBinding("I", "Incidents", "i", "I"),
@@ -113,11 +114,15 @@ func (m pickerModel) pickerHelpModal() (string, int) {
 	inner := min(72, width-6)
 	h := pickerHelpComponent()
 	var body []string
+	scopeKeys := []key.Binding{pickerKeys.context, pickerKeys.namespace, pickerKeys.changes, pickerKeys.events, pickerKeys.timeline, pickerKeys.nodes, pickerKeys.charts, pickerKeys.monitor, pickerKeys.refresh}
+	if !m.external {
+		scopeKeys = append(scopeKeys, pickerKeys.terminal)
+	}
 	groups := []struct {
 		title string
 		keys  []key.Binding
 	}{
-		{"NAMESPACE", []key.Binding{pickerKeys.context, pickerKeys.namespace, pickerKeys.changes, pickerKeys.events, pickerKeys.timeline, pickerKeys.nodes, pickerKeys.charts, pickerKeys.monitor, pickerKeys.refresh}},
+		{"NAMESPACE", scopeKeys},
 		{"SELECTED ROW", []key.Binding{pickerKeys.mark, pickerKeys.open, pickerKeys.file, pickerKeys.pods, pickerKeys.run}},
 		{"NAVIGATION", []key.Binding{pickerKeys.up, pickerKeys.down, pickerKeys.pageUp, pickerKeys.pageDown, pickerKeys.home, pickerKeys.end, pickerKeys.help, pickerKeys.quit}},
 	}
@@ -125,6 +130,9 @@ func (m pickerModel) pickerHelpModal() (string, int) {
 		body = append(body, headerStyle.Render(group.title))
 		body = append(body, pickerWrapLines(strings.Split(h.FullHelpView([][]key.Binding{group.keys}), "\n"), inner)...)
 		body = append(body, "")
+	}
+	if !m.external {
+		body = append(body, pickerWrapLines([]string{"T or Ctrl+T opens a local shell in the selected context and namespace. Type exit to return."}, inner)...)
 	}
 	body = append(body, pickerWrapLines([]string{
 		"Enter opens marked applications, or the highlighted row when nothing is marked.",

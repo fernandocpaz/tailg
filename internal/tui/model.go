@@ -47,6 +47,7 @@ type Config struct {
 	Title           string
 	Namespace       string
 	KubeContext     string
+	KubectlTerminal bool // Only native Kubernetes sessions can open a local shell.
 	Target          string
 	Items           []core.InventoryItem
 	Formatter       core.Formatter
@@ -367,6 +368,14 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.updates.key(m.ctx, msg)
 	}
 	switch msg := message.(type) {
+	case terminalClosed:
+		if msg.err != nil {
+			m.notice = "Terminal: " + pickerErrorSummary(msg.err)
+		}
+		if m.wantsMouse() {
+			return m, m.defaultMouseCommand()
+		}
+		return m, nil
     case timeRangeMsg:
         return m.receiveTimeRange(msg),nil
 	case errorLogsMsg:
@@ -623,6 +632,12 @@ func (m model) update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateLogDetailKey(key)
 		}
 		switch key {
+		case "ctrl+t":
+			if m.config.KubectlTerminal {
+				m.notice = ""
+				return m, openTerminal(m.config.KubeContext, m.config.Namespace)
+			}
+			return m, nil
         case "f12":
             if m.config.TimeRecords!=nil{m.openTimeDialog()}
             return m,nil
@@ -1100,6 +1115,9 @@ func (m model) renderFooter() string {
 		return truncate(renderWithColor(dimStyle, m.searchStatus(), m.config.Formatter.Color), m.width)
 	}
 	shortcuts := []string{}
+	if m.config.KubectlTerminal {
+		shortcuts = append(shortcuts, renderKey("Ctrl+T", "terminal", m.config.Formatter.Color))
+	}
     if m.config.ExclusionFile!=""{shortcuts=append(shortcuts,renderKey("Alt+E","exclusions",m.config.Formatter.Color))}
     if m.config.TimeRecords!=nil{shortcuts=append(shortcuts,renderKey("F12","time (all windows)",m.config.Formatter.Color))}
     if m.config.TraceMarkers{shortcuts=append(shortcuts,renderKey("F6","[T] trace [TS] span [S] span-only",m.config.Formatter.Color))}
