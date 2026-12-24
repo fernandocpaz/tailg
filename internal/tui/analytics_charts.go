@@ -11,9 +11,7 @@ import (
 	"github.com/fernandocpaz/tailg/internal/core"
 )
 
-// Metric charts are rendered on demand from the existing bounded 15-minute
-// snapshot, not updated for every streamed request. There are no additional
-// Kubernetes queries or unbounded samples.
+// Render the selected snapshot without issuing queries during paint.
 type analyticsChartMetric int
 
 const (

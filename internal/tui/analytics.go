@@ -14,7 +14,8 @@ import (
 func (m model) renderAnalytics() string {
 	period:=m.analyticsWindowMinutes
 	if period!=5 {period=15}
-	snapshot:=m.analytics.SnapshotWindow(time.Now(),period)
+	now:=time.Now()
+	snapshot:=m.analyticsSnapshot(now)
 	counts:=snapshot.Total
 	chartMode:="focused"
 	if m.analyticsGrid && m.width>=100 && m.height>=28 && !m.analyticsEndpointExpanded {
@@ -51,6 +52,7 @@ func (m model) renderAnalytics() string {
 			analyticsErrorTrend(snapshot.LastFive,snapshot.PreviousFive),
 		}
 	}
+	lines=append([]string{m.analyticsPage.label(now,period)},lines...)
 	if len(m.reconnecting)>0 {
 		lines=append(lines,"INCOMPLETE: log streams reconnecting; request coverage may undercount")
 	}
@@ -100,13 +102,22 @@ func (m model) renderAnalytics() string {
 		lines[i]=truncate(lines[i],m.width)
 	}
 	return m.panel("HTTP analytics (F9)",strings.Join(lines,"\n"),
-		"F9/Esc closes | 1 Requests · 2 4xx/5xx · 3 ~Latency · T 5/15m · G Grid · E Endpoints")
+		"← Older · → Newer · L Live | F9/Esc closes | T 5/15m · G Grid · E Endpoints · 1 Requests · 2 4xx/5xx · 3 ~Latency")
 }
 
 func (m model) updateAnalyticsKey(key string) (tea.Model,tea.Cmd) {
 	switch key {
 	case "f9":
 		m.analyticsOpen=false
+		m.analyticsPage.stop()
+	case "left","right","l","L":
+		period:=m.analyticsWindowMinutes
+		if period!=5 {period=15}
+		if m.analyticsPage.move(key,time.Now(),period) {
+			m.analyticsEndpointOffset=0
+			cmd:=m.loadAnalytics()
+			return m,cmd
+		}
 	case "1","2","3":
 		m.analyticsMetric=int(key[0]-'1')
 		m.analyticsGrid=false
@@ -132,7 +143,7 @@ func (m model) updateAnalyticsKey(key string) (tea.Model,tea.Cmd) {
 		if m.analyticsEndpointExpanded {m.analyticsEndpointOffset=0}
 	case "end":
 		if m.analyticsEndpointExpanded {
-			snapshot:=m.analytics.SnapshotWindow(time.Now(),m.analyticsWindowMinutes)
+			snapshot:=m.analyticsSnapshot(time.Now())
 			m.analyticsEndpointOffset=max(0,len(snapshot.Endpoints)-1)
 		}
 	}

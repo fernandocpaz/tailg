@@ -904,6 +904,21 @@ radar to mark the currently retained groups known and start a new baseline;
 press `C` to clear the groups. Baselines are local to the session and bounded
 by the retained issue groups.
 
+### Browse chart history (F9)
+
+Both F9 views open on **LIVE** and load available history for the visible
+window. **←** moves back one window, **→** moves forward, and **L** jumps
+straight to live. The heading shows the local date and time range. You can
+page back up to 24 hours. Monitoring and log streaming continue while you
+inspect a past window.
+
+Tailg requests timestamped logs for the selected workload or viewer sources
+when you open a chart or change pages. Only records in the requested range
+count. These reads are separate from the live buffer, filters and recording.
+Rotations, replaced pods and logging policies can leave gaps. Each page read
+is limited to 20 seconds and 32 MiB. **Incomplete logs** means a read failed
+or reached a limit. Changing pages or closing F9 cancels pending reads.
+
 ### Workload CPU, memory and log-error charts from the picker (F9)
 
 **You do not need to open the log viewer to see charts.** Start tailg,
@@ -920,23 +935,43 @@ observed errors/warnings approximately once a minute.
   choose another running workload without closing the charts.
 - **M:** start/stop monitoring; **F9 / Esc:** close the charts and return to
   the same highlighted application (monitoring continues unless stopped).
-- Chart history is local to the picker session, bounded to 61 samples per
-  workload and starts when monitoring starts; no historical metrics are
-  invented. The time scale covers the preceding 15 minutes. Scope switches
-  and monitor restarts clear old history; rejected/stale or missing metric
-  readings never masquerade as genuine zeros.
+- Workload pages span 15 minutes. Tailg backfills warning and error counts
+  from retained logs for the current pods. A minute with no log records and
+  no monitor sample stays empty.
+- While monitoring, Tailg saves workload CPU and memory totals under
+  `tailg/charts` in the OS user cache, separately by context and namespace.
+  Hourly files older than the 24-hour window are pruned on the next write
+  for that scope. They contain workload names and measurements. Raw logs
+  and HTTP paths stay out of this cache. **M** pauses new sampling and
+  preserves history.
 
-These picker charts show **Kubernetes workload CPU, memory and monitor log
-signals**. They are not the HTTP completion charts below. When Metrics Server
-or RBAC is unavailable, the chart explains the visibility gap instead of
-reporting zero CPU or memory usage.
+#### Optional CPU and memory history from Prometheus
+
+On a first run, CPU and memory history needs a source that was already
+collecting measurements. If the cluster has Prometheus, set
+`TAILG_PROMETHEUS_SERVICE` to its `namespace/service[:port]` in your shell.
+For example, for a service named `prometheus` with an HTTP port named `web`:
+
+```bash
+TAILG_PROMETHEUS_SERVICE=monitoring/prometheus:web tailg
+```
+
+Tailg uses the selected Kubernetes context and the service proxy. This needs
+read access to `services/proxy` for that service. Use a single-cluster
+Prometheus with standard `namespace`, `pod` and `container` labels. F9 reads
+a two-minute CPU rate and working-set memory every 15 seconds in the range
+query for the current pod names. Missing pods leave gaps. Local samples take
+precedence. With the variable unset, only monitored CPU and memory samples
+are available. No Prometheus query runs.
 
 ### Rolling HTTP analytics and charts in the live log viewer (F9)
 
 Press **F9** in the live log viewer to open a local, read-only performance
 dashboard powered by the Bubble Tea v1-compatible **ntcharts** renderer.
-It uses the same fixed-size minute-ring as before; charting does not add
-cluster queries, storage, agents, or log-processing work per paint.
+The dashboard combines retained pod logs for completed minutes with a
+bounded in-memory history of live observations. Where both sources cover
+one minute, it uses the bucket with more completions to avoid counting the
+same traffic twice. The current minute comes from the live stream.
 
 - Braille time-series graphs for **observed requests per minute**, **HTTP 4xx
   and 5xx rates** (denominator: status-known completions), and **approximate
@@ -944,7 +979,7 @@ cluster queries, storage, agents, or log-processing work per paint.
   terminal clock. Missing status/duration samples are excluded from those
   series, not treated as genuine zero rates/latencies; a chart warns when
   lines may bridge gaps.
-- Press **T** to switch the last **15** versus **5** calendar-minute buckets.
+- Press **T** to switch between **15** and **5** calendar-minute pages.
   Summary counts and endpoint rankings follow that range; the 5m versus
   previous-5m comparison always uses two independent five-minute groups.
 - Wide/tall terminals automatically show a **three-chart grid**. Press
