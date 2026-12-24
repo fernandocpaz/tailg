@@ -87,5 +87,5 @@ func (m updateState) view(width, height int) string {
 }
 
 func (m model) showUpdate() bool {
-	return m.updates.pending && !m.errorLogs.open && !m.replicas.open && !m.traceOpen && !m.freshnessOpen && !m.heartbeatOpen && !m.issueOpen && !m.resourceOpen && m.detail == ""
+	return m.terminal.session == nil && m.updates.pending && !m.errorLogs.open && !m.replicas.open && !m.traceOpen && !m.freshnessOpen && !m.heartbeatOpen && !m.issueOpen && !m.resourceOpen && m.detail == ""
 }

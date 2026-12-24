@@ -17,6 +17,7 @@ import (
 const maxPickerApps = 20
 
 type pickerModel struct {
+	terminal terminalPanel
     externalInventory ExternalInventory
     externalInventoryBusy bool
     inventoryNote string
@@ -208,6 +209,9 @@ func (m pickerModel) Init() tea.Cmd {
 	return tea.Batch(commands...)
 }
 func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	if handled, cmd := m.terminal.update(message); handled {
+		return m, cmd
+	}
     if m.external {
         if handled,cmd:=m.updateExternalInventory(message);handled{return m,cmd}
         if handled,cmd:=m.updateExternalMonitor(message);handled{return m,cmd}
@@ -397,7 +401,8 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.note = ""
-			return m, openTerminal(m.kubeContext, m.namespace)
+			cmd := m.terminal.open(m.refreshContext, m.kubeContext, m.namespace, m.width, m.height)
+			return m, cmd
 		case keyMatches(key, pickerKeys.help):
 			m.helpVisible, m.helpScroll = true, 0
 		case keyMatches(key, pickerKeys.changes, pickerKeys.events, pickerKeys.timeline):
@@ -526,6 +531,11 @@ func (m pickerModel) checkedChoices() []core.AppChoice {
 const pickerAppWidth = 36
 
 func (m pickerModel) View() string {
+	if m.terminal.session != nil {
+		w, h := m.modalViewport()
+		m.height = max(1, h/3)
+		return m.terminal.view(m.pickerScreen(), w, h)
+	}
 	background := m.overlayDeploymentToasts(m.pickerView())
 	if m.scopeDialog!=nil{
 		width,height:=m.modalViewport()
@@ -570,7 +580,7 @@ func (m pickerModel) View() string {
 }
 
 func (m pickerModel) showUpdate() bool {
-	return !m.introActive && m.updates.pending && m.selection == nil && !m.helpVisible && m.activity.view == "" && !m.nodeDiag.open && !m.charts.open && m.confirmRun == nil
+	return m.terminal.session == nil && !m.introActive && m.updates.pending && m.selection == nil && !m.helpVisible && m.activity.view == "" && !m.nodeDiag.open && !m.charts.open && m.confirmRun == nil
 }
 
 func (m pickerModel) pickerView() string {

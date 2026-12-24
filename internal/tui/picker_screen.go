@@ -20,12 +20,16 @@ func (m pickerModel) pickerScreen() string {
 	if width <= 0 {
 		width = 160
 	}
-	if m.height > 0 && (m.height < 10 || width < 24) {
+	if m.terminal.session == nil && m.height > 0 && (m.height < 10 || width < 24) {
 		return pickerScreenFrame([]string{headerStyle.Render(func()string{if m.external{return "DynaR"};return "tailg"}()), "Resize terminal to browse workloads."},
 			[]string{"? Help · Q Quit"}, width, m.height)
 	}
 	header := m.pickerScreenHeader(width)
 	footer := m.pickerScreenFooter(width)
+	if m.terminal.session != nil {
+		header = header[:1]
+		footer = nil
+	}
 	if m.loadError != "" {
 		label := "Inventory warning: "
 		if len(m.apps) == 0 {

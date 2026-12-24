@@ -500,11 +500,12 @@ lines. Scrolling and interactive searches do not change what gets recorded.
 Use `--no-live-filter` for capture with plain console output or `--no-follow`
 for a one-time snapshot. The file extension is optional.
 
-### Local kubectl terminal (Ctrl+T)
+### Embedded kubectl terminal (Ctrl+T)
 
 Press **Ctrl+T** from the application picker or live logs. **T** also works
-in the picker. The same window opens a local shell with the selected context
-and namespace as defaults. The banner shows both before you run a command.
+in the picker. Tailg keeps the picker or live logs visible and updating above
+an interactive shell. The divider shows the context and namespace that
+`kubectl` uses by default.
 
 ```sh
 kubectl config current-context
@@ -514,10 +515,16 @@ kubectl describe pod my-pod
 exit
 ```
 
-Type `exit` to resume the same view. Tailg pauses UI updates while the shell
-has the terminal. The picker refreshes on return. The shell uses PowerShell
-on Windows and Bash (or `/bin/sh`) on Linux, WSL and macOS. It skips user
-startup profiles and exposes `TAILG_CONTEXT` and `TAILG_NAMESPACE`.
+While the panel is open, keyboard input goes to the shell. Use **↑/↓** for
+history, **PgUp/PgDn** to scroll through up to 2,000 lines of output, and
+**Ctrl+C** to interrupt a command. Pipes and interactive commands such as
+`kubectl exec -it my-pod -- sh` work inside the panel. Type `exit` to leave
+the local shell or press **Ctrl+T** to end the session and close the panel.
+Your Tailg filter and selections stay in place.
+
+The shell uses PowerShell on Windows (requires ConPTY), and Bash or
+`/bin/sh` on Linux, WSL and macOS. It skips user startup profiles and
+exposes `TAILG_CONTEXT` and `TAILG_NAMESPACE`.
 
 Tailg adds a temporary context to the shell's `KUBECONFIG` and removes it
 when the shell closes. Opening it leaves your saved configuration unchanged.
@@ -791,7 +798,7 @@ the view is paused or the service is quiet.
 
 | Key | Action |
 | --- | --- |
-| `Ctrl+T` | Open the local kubectl terminal. Type `exit` to return. |
+| `Ctrl+T` | Open or close the embedded terminal below live logs. |
 | `F1` | Toggle between context view and matching lines only |
 | `F2` | Browse ConfigMaps and Secrets mapped into the pod |
 | `F3` | Fetch the selected pod's complete retained ERR / FTL logs, grouped by date |
