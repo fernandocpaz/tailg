@@ -401,7 +401,7 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.note = ""
-			cmd := m.terminal.open(m.refreshContext, m.kubeContext, m.namespace, m.width, m.height)
+			cmd := m.terminal.open(m.refreshContext, m.kubeContext, m.namespace, m.width, m.height, m.pickerTerminalActions())
 			return m, cmd
 		case keyMatches(key, pickerKeys.help):
 			m.helpVisible, m.helpScroll = true, 0

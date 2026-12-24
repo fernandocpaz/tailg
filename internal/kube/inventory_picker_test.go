@@ -59,7 +59,7 @@ func TestAppsProvideIndividualPodDetailsForPicker(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kubectl")
 	script := `#!/bin/sh
 case "$*" in
-  *"get pods -o json"*) echo '{"items":[{"metadata":{"name":"api-123","labels":{"app":"api"}},"spec":{"containers":[{"name":"api"}]},"status":{"phase":"Running","startTime":"2026-09-20T10:06:00Z","containerStatuses":[{"name":"api","ready":true,"state":{"running":{"startedAt":"2026-09-20T10:08:00Z"}}}]}}]}' ;;
+  *"get pods -o json"*) echo '{"items":[{"metadata":{"name":"api-123","labels":{"app":"api"}},"spec":{"containers":[{"name":"api"}],"initContainers":[{"name":"setup"},{"name":"proxy","restartPolicy":"Always"}]},"status":{"phase":"Running","startTime":"2026-09-20T10:06:00Z","containerStatuses":[{"name":"api","ready":true,"state":{"running":{"startedAt":"2026-09-20T10:08:00Z"}}}]}}]}' ;;
   *"get replicasets -o json"*) echo '{"items":[]}' ;;
   *"get cronjobs -o json"*) echo '{"items":[]}' ;;
   *) exit 1 ;;
@@ -73,6 +73,9 @@ esac
 		t.Fatalf("app choices = %+v, error = %v", apps, err)
 	}
 	pod := apps[0].PodChoices[0]
+	if !reflect.DeepEqual(pod.Containers, []string{"api", "proxy"}) {
+		t.Fatalf("terminal containers = %v", pod.Containers)
+	}
 	if pod.Name != "api-123" || pod.Ready != "1/1" || pod.Phase != "Running" || pod.StartedAt.IsZero() {
 		t.Fatalf("unexpected pod choice: %+v", pod)
 	}

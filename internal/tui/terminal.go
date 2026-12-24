@@ -38,9 +38,10 @@ type terminalClosed struct {
 type terminalPanel struct {
 	session *terminalSession
 	frame   terminalFrame
+	actions *terminalActions
 }
 
-func (p *terminalPanel) open(parent context.Context, kubeContext, namespace string, width, height int) tea.Cmd {
+func (p *terminalPanel) open(parent context.Context, kubeContext, namespace string, width, height int, actions *terminalActions) tea.Cmd {
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -49,7 +50,7 @@ func (p *terminalPanel) open(parent context.Context, kubeContext, namespace stri
 		ctx: ctx, cancel: cancel, runner: kube.NewRunner(namespace, kubeContext),
 		input: make(chan tea.Msg, 128), frames: make(chan terminalFrame, 1),
 	}
-	*p = terminalPanel{session: s}
+	*p = terminalPanel{session: s, actions: actions}
 	return tea.Batch(s.next, func() tea.Msg {
 		defer cancel()
 		return terminalClosed{s, s.run(width, height)}
@@ -92,6 +93,17 @@ func (p *terminalPanel) update(message tea.Msg) (bool, tea.Cmd) {
 		if msg.Type == tea.KeyCtrlT && !msg.Paste {
 			s.cancel()
 			return true, nil
+		}
+		if p.actions != nil {
+			if p.actions.navigate(msg) {
+				return true, nil
+			}
+			if command := p.actions.command(msg); command != "" {
+				message = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(command + "\r")}
+			}
+			// After the first input we may be in another program or pod.
+			// Never inject a shortcut into a running command or remote shell.
+			p.actions = nil
 		}
 	case tea.MouseMsg:
 		return true, nil

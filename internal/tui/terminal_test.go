@@ -171,7 +171,7 @@ func TestEmbeddedTerminalShell(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var panel terminalPanel
-	panel.open(ctx, "lab", "orders", 110, 32)
+	panel.open(ctx, "lab", "orders", 110, 32, nil)
 	s := panel.session
 	done := make(chan error, 1)
 	go func() { done <- s.run(110, 32) }()

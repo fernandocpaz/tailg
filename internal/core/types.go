@@ -72,6 +72,7 @@ type PodChoice struct {
 	Phase     string
 	StartedAt time.Time
 	Sidecars  []string
+	Containers []string // Application containers first, followed by sidecars.
 }
 
 type LogEvent struct {
