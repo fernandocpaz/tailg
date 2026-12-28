@@ -22,6 +22,7 @@ type pickerSelectionModal struct {
 	contexts   *contextPickerModel
 	namespaces *namespacePickerModel
 	pods       *podPickerModel
+	describe   *podDescription
 }
 
 type pickerChoicesResult struct {
@@ -110,6 +111,16 @@ func (m *pickerModel) selectPickerScope(kubeContext, namespace string) tea.Cmd {
 
 func (m *pickerModel) updatePickerSelectionMessage(message tea.Msg) (bool, tea.Cmd) {
 	switch msg := message.(type) {
+	case podDescriptionResult:
+		if m.selection != nil && m.selection.describe != nil && msg.request == m.selectionRequest {
+			width, height := m.modalViewport()
+			m.selection.describe.receive(msg, width, height)
+		}
+		return true, nil
+	case tea.WindowSizeMsg:
+		if m.selection != nil && m.selection.describe != nil {
+			m.selection.describe.resize(msg.Width, msg.Height)
+		}
 	case pickerChoicesResult:
 		if m.selection == nil || msg.request != m.selectionRequest || msg.scope != activityScope(m.kubeContext, m.namespace) {
 			return true, nil
@@ -184,6 +195,10 @@ func (m pickerModel) updatePickerSelectionKey(msg tea.KeyMsg) (tea.Model, tea.Cm
 	}
 	state := m.selection
 	width, height := m.modalViewport()
+	if state.describe != nil {
+		cmd := m.descriptionKey(msg)
+		return m, cmd
+	}
 	if state.loading || width < 40 || height < 12 {
 		if msg.String() == "esc" || msg.String() == "q" {
 			m.closePickerSelection()
@@ -233,6 +248,13 @@ func (m pickerModel) updatePickerSelectionKey(msg tea.KeyMsg) (tea.Model, tea.Cm
 		return m, cmd
 	}
 	if state.pods != nil {
+		if msg.String() == "d" || msg.String() == "D" {
+			if i := state.pods.index; i >= 0 && i < len(state.pods.rows) {
+				cmd := m.describePod(state.pods.rows[i].pod.Name)
+				return m, cmd
+			}
+			return m, nil
+		}
         if m.externalResource!=nil&&(msg.String()=="o"||msg.String()=="O"){
             if i:=state.pods.index;i>=0&&i<len(state.pods.rows){row:=state.pods.rows[i];return m,m.openExternalResource(row.app,row.pod.Name)}
             return m,nil
@@ -288,6 +310,9 @@ func (m pickerModel) pickerSelectionView() string {
 		return ansi.Wrap("Resize to at least 40 × 12.\nEsc closes.", max(1, width), "")
 	}
 	state := m.selection
+	if state.describe != nil {
+		return m.descriptionView(width, height)
+	}
 	inner := min(96, width-6)
 	title := map[string]string{"context": "Switch Kubernetes context", "namespace": "Switch Kubernetes namespace", "pods": "Select exact pods"}[state.kind]
 	header := []string{headerStyle.Render(title), truncatePickerCell(m.kubeContext+" / "+m.namespace, inner)}
@@ -348,7 +373,9 @@ func (m pickerModel) pickerSelectionView() string {
         }
         if m.external&&m.externalInventory!=nil{header=append(header,truncatePickerCell(m.externalInventoryStatus(),inner))}
 		controls = "Space Mark · A App · Enter Logs · F File · Esc Back"
-        if !m.external {controls = "Space Mark · A App · Enter Logs · F File · M Monitor · Esc Back"}
+		if !m.external {
+			controls = "D Describe · Space Mark · A App · Enter Logs · F File · M Monitor · Esc Back"
+		}
         if m.externalResource!=nil{controls="O Dynatrace resources · "+controls}
 		for i, row := range child.rows {
 			appLabel := ""

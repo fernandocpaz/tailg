@@ -132,7 +132,10 @@ func (m pickerModel) pickerHelpModal() (string, int) {
 		body = append(body, "")
 	}
 	if !m.external {
-		body = append(body, pickerWrapLines([]string{"T or Ctrl+T opens the terminal. Use ←/→ for pods and Tab for containers. Choose a shortcut or type a command. Ctrl+T closes the shell."}, inner)...)
+		body = append(body, pickerWrapLines([]string{
+			"P opens exact pods. Press D there to describe the highlighted pod. Esc returns to the pod list.",
+			"T or Ctrl+T opens the terminal. Use ←/→ for pods and Tab for containers. Choose a shortcut or type a command. Ctrl+T closes the shell.",
+		}, inner)...)
 	}
 	body = append(body, pickerWrapLines([]string{
 		"Enter opens marked applications, or the highlighted row when nothing is marked.",
