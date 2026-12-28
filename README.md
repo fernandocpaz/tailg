@@ -248,6 +248,13 @@ sidecars (`initContainers` with `restartPolicy: Always`) and legacy Istio and
 Linkerd sidecars identified by injector annotations. Other regular containers
 remain available for logs under their container names.
 
+Press **P**, highlight a pod, then press **D** to view its color-coded
+`kubectl describe` output. This uses the highlighted pod even when other pods
+are marked. Scroll with **↑/↓**, **PgUp/PgDn** or **Home/End**. **R** reloads
+the same pod and **Esc** returns to the list with your marks intact.
+On the application screen, **D** still opens node diagnostics.
+Pod descriptions can include literal environment values. Review them before sharing.
+
 Native sidecars are included when opening logs. To read one sidecar's logs,
 use the existing `--container` filter with its name:
 
