@@ -161,7 +161,10 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 				containers = append(containers, name)
 			}
 		}
+		tags := podImageTagLabels(pod)
 		selected.podChoices = append(selected.podChoices, core.PodChoice{
+			ImageTags: strings.Join(tags, ", "),
+			UID: stringValue(mapValue(pod["metadata"])["uid"]),
 			Name: name, Ready: fmt.Sprintf("%d/%d", ready, total), Phase: podPhase(pod), StartedAt: podStartedAt(pod),
 			Sidecars: sidecarNames, Containers: append(containers, sidecarNames...),
 		})
@@ -176,7 +179,7 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 		if deployedAt := podDeployedAt(pod, replicaSetTimes); deployedAt.After(selected.deployedAt) {
 			selected.deployedAt = deployedAt
 		}
-		for _, tag := range podImageTagLabels(pod) {
+		for _, tag := range tags {
 			selected.imageTags[tag] = true
 		}
 	}

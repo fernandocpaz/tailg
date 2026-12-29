@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/fernandocpaz/tailg/internal/core"
+	"github.com/fernandocpaz/tailg/internal/history"
 	"github.com/fernandocpaz/tailg/internal/kube"
 )
 
@@ -54,6 +55,8 @@ type podHealthDisplay struct {
 }
 
 type podHealthScanMsg struct {
+	archiveErr error
+	retention  time.Duration
 	generation int
 	samples    map[string]podHealthSample
 	scannedAt  time.Time
@@ -76,10 +79,11 @@ func podMonitorFlashCmd(generation int) tea.Cmd {
 
 func scanPodHealthCmd(parent context.Context, rows []podPickerRow, kubeContext, namespace string, generation int) tea.Cmd {
 	pods := make([]string, 0, len(rows))
-	seen := make(map[string]bool, len(rows))
+	targets := make(map[string]history.Pod, len(rows))
 	for _, row := range rows {
-		if row.pod.Name != "" && !seen[row.pod.Name] {
-			seen[row.pod.Name] = true
+		if _, ok := targets[row.pod.Name]; row.pod.Name != "" && !ok {
+			p := row.pod
+			targets[p.Name] = history.Pod{Name: p.Name, UID: p.UID, App: row.app, ImageTags: p.ImageTags, Phase: p.Phase, Started: p.StartedAt}
 			pods = append(pods, row.pod.Name)
 		}
 	}
@@ -89,13 +93,23 @@ func scanPodHealthCmd(parent context.Context, rows []podPickerRow, kubeContext, 
 		defer cancel()
 
 		runner := kube.NewRunner(namespace, kubeContext)
+		store, archiveErr := history.Open(kubeContext, namespace)
+		var retention time.Duration
+		if archiveErr == nil {
+			retention, archiveErr = store.Retention()
+		}
+		var archived []history.Sample
+		budget := history.MaxScanBytes
 		samples := make(map[string]podHealthSample, len(pods))
 		var mu sync.Mutex
 		jobs := make(chan string)
 
 		workers := min(podMonitorWorkers, len(pods))
 		if workers == 0 {
-			return podHealthScanMsg{generation: generation, samples: samples, scannedAt: time.Now()}
+			if retention > 0 {
+				archiveErr = store.Prune(time.Now())
+			}
+			return podHealthScanMsg{generation: generation, samples: samples, scannedAt: time.Now(), retention: retention, archiveErr: archiveErr}
 		}
 
 		var wg sync.WaitGroup
@@ -104,8 +118,16 @@ func scanPodHealthCmd(parent context.Context, rows []podPickerRow, kubeContext, 
 			go func() {
 				defer wg.Done()
 				for pod := range jobs {
-					sample := scanOnePod(ctx, runner, pod)
+					sample, output := scanOnePod(ctx, runner, pod, retention > 0)
 					mu.Lock()
+					if retention > 0 {
+						n := min(len(output), history.MaxPodBytes, budget)
+						budget -= n
+						archived = append(archived, history.Sample{
+							Pod: targets[pod], Lines: sample.lines, Errors: sample.errors, Warnings: sample.warnings,
+							Failed: sample.err != nil, Truncated: n < len(output), Text: strings.Clone(output[len(output)-n:]),
+						})
+					}
 					samples[pod] = sample
 					mu.Unlock()
 				}
@@ -128,33 +150,45 @@ func scanPodHealthCmd(parent context.Context, rows []podPickerRow, kubeContext, 
 			for _, pod := range pods {
 				if _, ok := samples[pod]; !ok {
 					samples[pod] = podHealthSample{err: ctx.Err()}
+					if retention > 0 {
+						archived = append(archived, history.Sample{Pod: targets[pod], Failed: true})
+					}
 				}
 			}
 			mu.Unlock()
 		}
 
-		return podHealthScanMsg{generation: generation, samples: samples, scannedAt: time.Now()}
+		at := time.Now()
+		if retention > 0 && parent.Err() == nil {
+			archiveErr = store.Write(parent, at, archived)
+		}
+		return podHealthScanMsg{generation: generation, samples: samples, scannedAt: at, archiveErr: archiveErr, retention: retention}
 	}
 }
 
-func scanOnePod(ctx context.Context, runner kube.Runner, pod string) podHealthSample {
-	output, err := runner.Run(ctx,
-		"logs", "pod/"+pod,
-		"--all-containers=true",
-		"--since=1m",
-		"--tail=-1",
-		"--timestamps=true",
-	)
-	if err != nil {
-		return podHealthSample{err: err}
+func scanOnePod(ctx context.Context, runner kube.Runner, pod string, capture bool) (podHealthSample, string) {
+	args := []string{"logs", "pod/" + pod, "--all-containers=true", "--since=1m", "--tail=-1", "--timestamps=true"}
+	if capture {
+		args = append(args, "--prefix=true")
 	}
-
-	return parsePodHealthSample(pod, output)
+	output, err := runner.Run(ctx, args...)
+	if err != nil {
+		return podHealthSample{err: err}, ""
+	}
+	return parsePodHealthSample(pod, output), output
 }
 
 func parsePodHealthSample(pod, output string) podHealthSample {
 	var sample podHealthSample
-	for _, line := range strings.Split(output, "\n") {
+	// Keep container labels on disk. Strip kubectl's prefix before parsing
+	// timestamps, continuation lines and severity for the live UI.
+	prefix := "[pod/" + pod + "/"
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			if _, rest, ok := strings.Cut(line, "] "); ok {
+				line = rest
+			}
+		}
 		if strings.TrimSpace(line) == "" {
 			continue
 		}

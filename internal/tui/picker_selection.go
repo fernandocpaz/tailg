@@ -160,6 +160,7 @@ func (m *pickerModel) updatePickerSelectionMessage(message tea.Msg) (bool, tea.C
 		m.charts = pickerChartState{}
 		m.clearDeploymentNotifications()
 		m.kubeContext, m.namespace = msg.kubeContext, msg.namespace
+		m.initHistory()
 		m.index, m.checked, m.note, m.loadError = 0, nil, "", ""
 		m.apps, m.totalApps = preparePickerApps(msg.apps)
 		m.allApps = msg.apps

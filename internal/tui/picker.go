@@ -18,6 +18,8 @@ const maxPickerApps = 20
 
 type pickerModel struct {
 	terminal terminalPanel
+	archive        *archiveView
+	archiveRequest int
     externalInventory ExternalInventory
     externalInventoryBusy bool
     inventoryNote string
@@ -155,6 +157,7 @@ func PickApp(apps []core.AppChoice, kubeContext, namespace string, loadErr error
 	model.usage = usage
 	model.updates.client = updates
 	model.refreshContext = ctx
+	model.initHistory()
 	model.activity.busy = true
 	model.activity.request = 1
 	if len(notice) > 0 {
@@ -209,6 +212,9 @@ func (m pickerModel) Init() tea.Cmd {
 	return tea.Batch(commands...)
 }
 func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	if handled, cmd := m.updateHistory(message); handled {
+		return m, cmd
+	}
 	if handled, cmd := m.terminal.update(message); handled {
 		return m, cmd
 	}
@@ -374,6 +380,14 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.recordPickerLogScan(msg)
+		// Show the first sample automatically. Keep selection stable on later scans.
+		if a := m.archive; a != nil && len(a.records) == 0 && m.retention > 0 && len(msg.samples) > 0 && msg.archiveErr == nil {
+			if a.busy {
+				a.refreshPending = true
+			} else if !a.confirm {
+				cmd = tea.Batch(cmd, m.loadHistory())
+			}
+		}
 		return m, cmd
 	}
 	if result, ok := message.(namespaceMetricsResultMsg); ok {
@@ -426,6 +440,13 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updatePickerHelp(key)
 		}
 		switch {
+		case keyMatches(key, pickerKeys.history):
+			if m.external {
+				return m, nil
+			}
+			m.archive = &archiveView{}
+			cmd := m.loadHistory()
+			return m, cmd
 		case keyMatches(key, pickerKeys.terminal):
 			if m.external {
 				return m, nil
@@ -562,6 +583,9 @@ func (m pickerModel) checkedChoices() []core.AppChoice {
 const pickerAppWidth = 36
 
 func (m pickerModel) View() string {
+	if m.archive != nil {
+		return m.historyView()
+	}
 	if m.terminal.session != nil {
 		w, h := m.modalViewport()
 		m.height = max(1, h/3)
@@ -611,7 +635,7 @@ func (m pickerModel) View() string {
 }
 
 func (m pickerModel) showUpdate() bool {
-	return m.terminal.session == nil && !m.introActive && m.updates.pending && m.selection == nil && !m.helpVisible && m.activity.view == "" && !m.nodeDiag.open && !m.charts.open && m.confirmRun == nil
+	return m.archive == nil && m.terminal.session == nil && !m.introActive && m.updates.pending && m.selection == nil && !m.helpVisible && m.activity.view == "" && !m.nodeDiag.open && !m.charts.open && m.confirmRun == nil
 }
 
 func (m pickerModel) pickerView() string {
