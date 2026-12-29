@@ -66,6 +66,8 @@ type CronJobInfo struct {
 }
 
 type PodChoice struct {
+	ImageTags string
+	UID string // Identifies a particular incarnation of a reused pod name.
 	ProviderDetails string // optional external provider telemetry
 	Name      string
 	Ready     string

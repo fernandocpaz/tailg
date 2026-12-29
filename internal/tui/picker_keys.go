@@ -16,6 +16,7 @@ func pickerBinding(label, description string, keys ...string) key.Binding {
 
 var pickerKeys = struct {
 	up, down, pageUp, pageDown, home, end, mark, open, file, pods                                             key.Binding
+	history                                                                                                   key.Binding
 	context, namespace, terminal, changes, events, timeline, nodes, charts, monitor, refresh, run, help, quit key.Binding
 }{
 	up:        pickerBinding("↑/k", "Move up", "up", "k"),
@@ -31,6 +32,7 @@ var pickerKeys = struct {
 	context:   pickerBinding("C", "Context", "c", "C"),
 	namespace: pickerBinding("N", "Namespace", "n", "N"),
 	terminal:  pickerBinding("T", "Terminal", "t", "T", "ctrl+t"),
+	history:   pickerBinding("A", "Historical pods", "a", "A"),
 	changes:   pickerBinding("H", "Changes", "h", "H"),
 	events:    pickerBinding("E", "Events", "e", "E"),
 	timeline:  pickerBinding("I", "Incidents", "i", "I"),
@@ -116,7 +118,7 @@ func (m pickerModel) pickerHelpModal() (string, int) {
 	var body []string
 	scopeKeys := []key.Binding{pickerKeys.context, pickerKeys.namespace, pickerKeys.changes, pickerKeys.events, pickerKeys.timeline, pickerKeys.nodes, pickerKeys.charts, pickerKeys.monitor, pickerKeys.refresh}
 	if !m.external {
-		scopeKeys = append(scopeKeys, pickerKeys.terminal)
+		scopeKeys = append(scopeKeys, pickerKeys.terminal, pickerKeys.history)
 	}
 	groups := []struct {
 		title string
@@ -133,6 +135,7 @@ func (m pickerModel) pickerHelpModal() (string, int) {
 	}
 	if !m.external {
 		body = append(body, pickerWrapLines([]string{
+			"A opens Historical Pods. Enable local retention there to save monitor samples, or browse Dynatrace with DynaR.",
 			"P opens exact pods. Press D there to describe the highlighted pod. Esc returns to the pod list.",
 			"T or Ctrl+T opens the terminal. Use ←/→ for pods and Tab for containers. Choose a shortcut or type a command. Ctrl+T closes the shell.",
 		}, inner)...)

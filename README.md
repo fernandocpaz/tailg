@@ -507,6 +507,58 @@ lines. Scrolling and interactive searches do not change what gets recorded.
 Use `--no-live-filter` for capture with plain console output or `--no-follow`
 for a one-time snapshot. The file extension is optional.
 
+### Historical Pods (A)
+
+Press **A** in the Kubernetes application picker. To start collecting samples
+for this context and namespace, choose **1** (24 hours), **2** (7 days) or
+**3** (30 days). This saves the retention choice and starts monitoring.
+Capture is off until you opt in. On future visits, **M** starts or pauses
+monitoring. **F9** also starts monitoring when it opens charts.
+
+| Key | Action |
+| --- | --- |
+| Enter | Open a pod's scans, then open the highlighted scan |
+| ↑/↓, PgUp/PgDn, Home/End | Navigate lists and scroll log lines |
+| ← / → | Read the older or newer scan from the same pod |
+| R | Refresh the saved pod list |
+| 0, then Y | Stop monitoring, disable storage and clear this scope's samples |
+| Esc | Go back one level |
+
+The list includes captured replicas from earlier deployments. Check the
+image tags and UID to identify a rollout. **Absent** means the pod is missing
+from the current inventory. **Replaced** means its name now has another UID.
+The scan list shows local times, error and warning counts, failed reads and
+partial captures. Kubernetes timestamps and container labels stay in the logs.
+
+Tailg saves the existing one-minute monitor samples for the pods it scans.
+The main picker covers displayed applications. The exact-pod picker uses its
+pod list. Short-lived pods, the last lines before deletion, failed polls and
+time away from the picker can leave gaps. Opening live logs or leaving the
+picker stops monitoring. No background service runs after exit.
+
+**Storage and privacy.** Raw logs may contain sensitive data. Compressed files
+are unencrypted in the user cache under `tailg/pod-history`, separated by
+context and namespace. Local reads work after Kubernetes access changes.
+Each scan keeps up to 4 MiB per pod and 32 MiB overall, favoring the tail
+when a pod exceeds its budget. The oldest scans expire first at 256 MiB
+per scope or the selected age, whichever comes first. Cleanup runs when
+that scope is scanned or its history is listed. Reducing retention can
+remove older samples immediately.
+
+#### Look up uncaptured pods with DynaR
+
+Install and configure [DynaR](https://github.com/fernandocpaz/DynaR) on
+your PATH. In Historical Pods, **B** opens its namespace picker even if
+the local archive is empty. **D** opens the selected pod by exact name.
+**W** cycles the Dynatrace lookback through 24 hours, 7 days and 30 days
+independently of local retention. Check the cluster shown at the bottom.
+It defaults to the kubeconfig context name. If they differ, set
+`TAILG_DYNAR_CLUSTER` to the Dynatrace cluster name before starting Tailg.
+
+DynaR uses its own credentials and queries logs already ingested and retained
+by Dynatrace. Its name filter can include different UIDs that reused a name.
+Exit DynaR to return to Tailg. Local polling can pause during this handoff.
+
 ### Embedded kubectl terminal (Ctrl+T)
 
 Press **Ctrl+T** from the application picker or live logs. **T** also works

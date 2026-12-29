@@ -22,6 +22,8 @@ type podMonitorState struct {
 	monitorLastScan   time.Time
 	monitorFlashOn    bool
 	monitorError      string
+	archiveError      error
+	retention         time.Duration
 	monitorContext    context.Context
 	monitorCancel     context.CancelFunc
 	metricsPods       map[string]kube.PodResourceUsage
@@ -125,6 +127,11 @@ func (m *podMonitorState) update(message tea.Msg, rows []podPickerRow, kubeConte
 		}
 		if unknown > 0 {
 			notices = append(notices, fmt.Sprintf("%d unknown / possibly unhealthy", unknown))
+		}
+		m.archiveError = msg.archiveErr
+		m.retention = msg.retention
+		if m.archiveError != nil {
+			notices = append(notices, "history error (A)")
 		}
 		m.monitorError = strings.Join(notices, " · ")
 		return true, nil
