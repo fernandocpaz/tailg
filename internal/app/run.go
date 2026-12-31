@@ -213,6 +213,7 @@ func Run(ctx context.Context, options Options, stdin io.Reader, stdout, stderr i
 	effectiveNamespace := options.Namespace
 	if pickerMode {
 		effectiveNamespace = contextNamespace
+		runner.Context = effectiveContext
 		runner.Namespace = effectiveNamespace
 	}
 	var markedApps []string

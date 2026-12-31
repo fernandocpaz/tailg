@@ -252,7 +252,7 @@ Press **P**, highlight a pod, then press **D** to view its color-coded
 `kubectl describe` output. This uses the highlighted pod even when other pods
 are marked. Scroll with **↑/↓**, **PgUp/PgDn** or **Home/End**. **R** reloads
 the same pod and **Esc** returns to the list with your marks intact.
-On the application screen, **D** still opens node diagnostics.
+On the application screen, **D** opens node diagnostics for rows with pods.
 Pod descriptions can include literal environment values. Review them before sharing.
 
 Native sidecars are included when opening logs. To read one sidecar's logs,
@@ -261,6 +261,33 @@ use the existing `--container` filter with its name:
 ```bash
 tailg pod/my-pod --namespace apollo --container '^linkerd-proxy$'
 ```
+
+### Scaled-down workloads and replica controls
+
+The picker lists Deployments and StatefulSets without pods below the newest
+20 applications. Gray **Scaled Down** (0/0) means the controller requests zero
+replicas. Red **Unavailable** (for example, 0/2) means replicas were requested
+but no pods are present. The image comes from the pod template. Deployment
+age uses the latest owned ReplicaSet creation time when available, otherwise
+the controller creation time. Press **D** to describe the controller and see
+retained events, or **E** for namespace events. Log actions and pod health
+scans skip empty rows. The list refreshes automatically.
+
+Highlight an application or press **P** and highlight an exact pod. Press
+**+** to add one desired replica or **-** to remove one, including 0 → 1 and
+1 → 0. Review the context, namespace, controller and replica counts. **Y**
+confirms once. **Esc** or **N** cancels. Scaling to zero stops all replicas.
+Marked rows do not affect the target. Kubernetes chooses which pods to remove.
+
+Scaling requires a single verified Deployment or StatefulSet. For mixed app
+labels, choose an exact pod. Standalone pods and Jobs cannot be scaled here.
+Discovery uses list access to deployments, statefulsets and replicasets.
+Scaling uses your kubectl credentials and requires access to the controller
+and its scale subresource. A changed resource version or desired count blocks
+the request. Refresh and review the new state before trying again. Autoscalers
+and GitOps controllers may override a manual change.
+
+### CronJobs
 
 The picker also lists **all CronJobs**, including ones that have never run or
 whose old Jobs/pods have been removed. CronJobs have their own section below

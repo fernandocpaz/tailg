@@ -110,7 +110,8 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 		return nil, err
 	}
 	replicaSetTimes := map[string]time.Time{}
-	if replicaSets, replicaSetErr := r.JSON(ctx, "get", "replicasets"); replicaSetErr == nil {
+	replicaSets, replicaSetErr := r.JSON(ctx, "get", "replicasets")
+	if replicaSetErr == nil {
 		replicaSetTimes = replicaSetCreationTimes(replicaSets)
 	}
 	effectiveNamespace := r.Namespace
@@ -120,8 +121,10 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 			return nil, err
 		}
 	}
+	controllers, controllerErr := r.pickerControllers(ctx, replicaSets)
 	cronJobs, jobs, cronJobErr := r.pickerCronJobs(ctx)
 	type group struct {
+		workload   *core.ScaleTarget
 		pods       []string
 		podChoices []core.PodChoice
 		selector   string
@@ -148,6 +151,12 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 			selected = &group{selector: selector, phases: map[string]int{}, imageTags: map[string]bool{}}
 			groups[appName] = selected
 		}
+		target := controllers.podTarget(pod)
+		if len(selected.pods) == 0 {
+			selected.workload = target
+		} else if selected.workload != target {
+			selected.workload = nil
+		}
 		selected.pods = append(selected.pods, name)
 		if selected.selector == "" {
 			selected.selector = selector
@@ -163,6 +172,7 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 		}
 		tags := podImageTagLabels(pod)
 		selected.podChoices = append(selected.podChoices, core.PodChoice{
+			Workload:  target,
 			ImageTags: strings.Join(tags, ", "),
 			UID: stringValue(mapValue(pod["metadata"])["uid"]),
 			Name: name, Ready: fmt.Sprintf("%d/%d", ready, total), Phase: podPhase(pod), StartedAt: podStartedAt(pod),
@@ -184,15 +194,28 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 		}
 	}
 	apps := make([]core.AppChoice, 0, len(groups))
+	used := make(map[string]bool, len(groups))
 	for name, group := range groups {
+		used[name] = true
 		sort.Strings(group.pods)
 		sort.Slice(group.podChoices, func(i, j int) bool { return group.podChoices[i].Name < group.podChoices[j].Name })
+		ready, phase := fmt.Sprintf("%d/%d", group.readyPods, len(group.pods)), phaseSummary(group.phases)
+		if target := group.workload; target != nil && target.Desired > len(group.pods) {
+			ready = fmt.Sprintf("%d/%d", group.readyPods, target.Desired)
+			if group.readyPods == 0 {
+				phase = "Unavailable"
+			} else {
+				phase = "Degraded"
+			}
+		}
 		apps = append(apps, core.AppChoice{
+			Workload:  group.workload,
 			Namespace: effectiveNamespace, Name: name, Pods: group.pods, PodChoices: group.podChoices, Selector: group.selector,
-			Ready: fmt.Sprintf("%d/%d", group.readyPods, len(group.pods)), Phases: phaseSummary(group.phases), Restarts: group.restarts,
+			Ready: ready, Phases: phase, Restarts: group.restarts,
 			StartedAt: group.startedAt, DeployedAt: group.deployedAt, ImageTag: imageTagSummary(group.imageTags),
 		})
 	}
+	apps = append(apps, controllers.withoutPods(effectiveNamespace, used)...)
 	for name, cronJob := range cronJobs {
 		appName := "cronjob/" + name
 		found := false
@@ -215,7 +238,7 @@ func (r Runner) Apps(ctx context.Context) ([]core.AppChoice, error) {
 		}
 		return strings.ToLower(apps[i].Name) < strings.ToLower(apps[j].Name)
 	})
-	return apps, cronJobErr
+	return apps, errors.Join(controllerErr, cronJobErr)
 }
 
 func (r Runner) MatchApps(ctx context.Context, targets string) ([]string, []string, string, error) {
@@ -263,7 +286,7 @@ func (r Runner) MatchApps(ctx context.Context, targets string) ([]string, []stri
 	}
 	namespace := r.Namespace
 	if len(pods) == 0 && len(selectors) == 0 {
-		return nil, nil, "", fmt.Errorf("matching applications have no retained pods; open the picker to run a CronJob on demand")
+		return nil, nil, "", fmt.Errorf("matching applications have no retained pods")
 	}
 	if namespace == "" && len(apps) > 0 {
 		namespace = apps[0].Namespace

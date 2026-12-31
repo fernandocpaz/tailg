@@ -40,7 +40,14 @@ type MappedResource struct {
 	Sources []string
 }
 
+// ScaleTarget is a snapshot of a controller in the current picker scope.
+type ScaleTarget struct {
+	Kind, Name, UID, Version string
+	Desired                  int
+}
+
 type AppChoice struct {
+	Workload *ScaleTarget // nil for unverified or mixed ownership
     LastLogAt time.Time // provider-supplied observation, never a deployment timestamp
 	Namespace  string
 	Name       string
@@ -66,6 +73,7 @@ type CronJobInfo struct {
 }
 
 type PodChoice struct {
+	Workload *ScaleTarget
 	ImageTags string
 	UID string // Identifies a particular incarnation of a reused pod name.
 	ProviderDetails string // optional external provider telemetry

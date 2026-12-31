@@ -18,7 +18,7 @@ func cronJobFixture(t *testing.T, pods, jobs, cronJobs map[string]any, denied st
 		t.Skip("uses a POSIX kubectl fixture")
 	}
 	dir := t.TempDir()
-	for name, object := range map[string]map[string]any{"pods": pods, "jobs": jobs, "cronjobs": cronJobs, "replicasets": {"items": []any{}}} {
+	for name, object := range map[string]map[string]any{"pods": pods, "jobs": jobs, "cronjobs": cronJobs, "replicasets": {"items": []any{}}, "deployments": {"items": []any{}}, "statefulsets": {"items": []any{}}} {
 		data, err := json.Marshal(object)
 		if err != nil {
 			t.Fatal(err)
@@ -142,7 +142,7 @@ func TestRunCronJobUsesScopedCreateAndUniqueBoundedNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first == second || len(first) > 63 || !cronJobNamePattern.MatchString(first) {
+	if first == second || len(first) > 63 || !resourceNamePattern.MatchString(first) {
 		t.Fatalf("invalid/nonunique Job names: %q %q", first, second)
 	}
 	data, err := os.ReadFile(argsFile)

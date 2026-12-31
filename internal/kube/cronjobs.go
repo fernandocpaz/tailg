@@ -69,12 +69,12 @@ func cronJobForPod(pod map[string]any, jobs map[string]map[string]any, cronJobs 
 	return cronJobs[stringValue(cronOwner["name"])]
 }
 
-var cronJobNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
+var resourceNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 
 // RunCronJob creates one Job from the current template. It never changes the
 // schedule or suspension flag, and never retries a potentially accepted create.
 func (r Runner) RunCronJob(ctx context.Context, cronJob string) (string, error) {
-	if len(cronJob) > 253 || !cronJobNamePattern.MatchString(cronJob) {
+	if len(cronJob) > 253 || !resourceNamePattern.MatchString(cronJob) {
 		return "", fmt.Errorf("invalid CronJob name %q", cronJob)
 	}
 	var random [4]byte
