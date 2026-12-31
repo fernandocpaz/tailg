@@ -11,6 +11,7 @@ import (
 
 // Keep the target pinned while the picker refreshes its inventory underneath.
 type podDescription struct {
+	kind   string
 	pod    string
 	busy   bool
 	failed bool
@@ -26,19 +27,29 @@ type podDescriptionResult struct {
 }
 
 func (m *pickerModel) describePod(name string) tea.Cmd {
+	return m.describeResource("pod", name)
+}
+
+func (m *pickerModel) describeResource(kind, name string) tea.Cmd {
+	if kind != "pod" && kind != "deployment" && kind != "statefulset" {
+		return nil
+	}
 	if m.external || !terminalName.MatchString(name) || len(name) > 253 {
 		return nil
+	}
+	if m.selection == nil {
+		m.selection = &pickerSelectionModal{kind: "workload"}
 	}
 	ctx, cancel := m.selectionContext()
 	m.selection.cancel = cancel
 	m.selectionRequest++
 	request := m.selectionRequest
-	m.selection.describe = &podDescription{pod: name, busy: true}
+	m.selection.describe = &podDescription{kind: kind, pod: name, busy: true}
 	runner := kube.NewRunner(m.namespace, m.kubeContext)
 	return func() tea.Msg {
 		defer cancel()
 		// Resource/name prevents kubectl falling back to prefix matches for a deleted pod.
-		text, err := runner.Run(ctx, "describe", "pod/"+name)
+		text, err := runner.Run(ctx, "describe", kind+"/"+name)
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
@@ -56,7 +67,7 @@ func (d *podDescription) receive(msg podDescriptionResult, width, height int) {
 	d.failed = msg.err != nil
 	if strings.TrimSpace(d.text) == "" {
 		d.failed = true
-		d.text = "kubectl returned no pod description."
+		d.text = "kubectl returned no resource description."
 	}
 	d.resize(width, height)
 }
@@ -125,9 +136,12 @@ func (m *pickerModel) descriptionKey(msg tea.KeyMsg) tea.Cmd {
 		m.selection.cancel()
 		m.selection.cancel = nil
 		m.selection.describe = nil
+		if m.selection.kind == "workload" {
+			m.closePickerSelection()
+		}
 	case "r", "R":
 		if !d.busy {
-			return m.describePod(d.pod)
+			return m.describeResource(d.kind, d.pod)
 		}
 	case "up", "k":
 		d.scroll = max(0, d.scroll-1)
@@ -148,13 +162,13 @@ func (m *pickerModel) descriptionKey(msg tea.KeyMsg) tea.Cmd {
 func (m pickerModel) descriptionView(width, height int) string {
 	d := m.selection.describe
 	inner, page, footer := descriptionLayout(width, height)
-	const title = "Describe pod · "
+	title := "Describe " + d.kind + " · "
 	lines := []string{
 		headerStyle.Render(title + compactPodLabel(d.pod, inner-lipgloss.Width(title))),
 		truncatePickerCell(m.kubeContext+" / "+m.namespace, inner),
 	}
 	if d.busy {
-		lines = append(lines, "Loading pod description…")
+		lines = append(lines, "Loading "+d.kind+" description…")
 	} else {
 		end := min(len(d.lines), d.scroll+page)
 		lines = append(lines, d.lines[d.scroll:end]...)

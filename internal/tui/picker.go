@@ -18,6 +18,7 @@ const maxPickerApps = 20
 
 type pickerModel struct {
 	terminal terminalPanel
+	scale    *scaleDialog
 	archive        *archiveView
 	archiveRequest int
     externalInventory ExternalInventory
@@ -186,7 +187,7 @@ func newPickerModel(apps []core.AppChoice, total int, kubeContext, namespace str
 		previousSet[name] = true
 	}
 	for _, app := range apps {
-		if previousSet[app.Name] && (app.CronJob == nil || len(app.Pods) > 0) {
+		if previousSet[app.Name] && noLogsReason(app) == "" {
 			if model.checked == nil {
 				model.checked = make(map[string]bool)
 			}
@@ -212,6 +213,13 @@ func (m pickerModel) Init() tea.Cmd {
 	return tea.Batch(commands...)
 }
 func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	if result, ok := message.(scaleResult); ok {
+		cmd := m.finishScale(result)
+		return m, cmd
+	}
+	if key, ok := message.(tea.KeyMsg); ok && m.scale != nil {
+		return m.scaleKey(key)
+	}
 	if handled, cmd := m.updateHistory(message); handled {
 		return m, cmd
 	}
@@ -370,6 +378,9 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		_, cmd := m.podMonitorState.update(message, m.pickerMonitorRows(), m.kubeContext, m.namespace)
 		m.monitorApps = make(map[string]podHealthDisplay, len(m.apps))
 		for _, app := range m.apps {
+			if podlessWorkload(app) {
+				continue
+			}
 			m.monitorApps[app.Name] = appMonitorHistory(app, classifyAppHealth(app, msg.samples, previous), m.monitorHealth)
 			if count := m.monitorApps[app.Name].sample.errors; count > 0 {
 				at := msg.scannedAt
@@ -466,7 +477,17 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.activity.selected = 0
 			cmd := m.refreshNamespaceActivity()
 			return m, cmd
+		case keyMatches(key, pickerKeys.scale):
+			if len(m.apps) > 0 {
+				m.openScale(m.apps[m.index].Workload, key)
+			}
+			return m, nil
 		case keyMatches(key, pickerKeys.nodes):
+			if len(m.apps) > 0 && podlessWorkload(m.apps[m.index]) {
+				target := m.apps[m.index].Workload
+				cmd := m.describeResource(strings.ToLower(target.Kind), target.Name)
+				return m, cmd
+			}
 			return m,m.openNodeDiagnostics()
 		case keyMatches(key, pickerKeys.charts):
 			cmd := m.openPickerCharts()
@@ -501,8 +522,8 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.togglePickerMonitoring()
 		case keyMatches(key, pickerKeys.mark):
 			if len(m.apps) > 0 {
-				if m.apps[m.index].CronJob != nil && len(m.apps[m.index].Pods) == 0 {
-					m.note = "This CronJob has no retained pods. Press X to run it now."
+				if reason := noLogsReason(m.apps[m.index]); reason != "" {
+					m.note = reason
 					return m, nil
 				}
 				if m.checked == nil {
@@ -546,9 +567,11 @@ func (m pickerModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				if len(selected) == 0 {
 					selected = []core.AppChoice{m.apps[m.index]}
 				}
-				if len(selected) == 1 && selected[0].CronJob != nil && len(selected[0].Pods) == 0 {
-					m.note = "This CronJob has no retained pods. Press X to run it now."
-					return m, nil
+				for _, app := range selected {
+					if reason := noLogsReason(app); reason != "" {
+						m.note = reason
+						return m, nil
+					}
 				}
 				m.result = PickerResult{Action: PickerOpenApp, App: selected[0], Apps: selected, Marked: marked, LogToFile: keyMatches(key, pickerKeys.file)}
 				if m.result.LogToFile {
@@ -592,6 +615,11 @@ func (m pickerModel) View() string {
 		return m.terminal.view(m.pickerScreen(), w, h)
 	}
 	background := m.overlayDeploymentToasts(m.pickerView())
+	if m.scale != nil {
+		width, height := m.modalViewport()
+		dialog, _ := m.scaleView()
+		return overlayModal(background, dialog, width, height)
+	}
 	if m.scopeDialog!=nil{
 		width,height:=m.modalViewport()
 		return overlayModal(background,m.externalScopeView(width,height),width,height)
@@ -635,7 +663,7 @@ func (m pickerModel) View() string {
 }
 
 func (m pickerModel) showUpdate() bool {
-	return m.archive == nil && m.terminal.session == nil && !m.introActive && m.updates.pending && m.selection == nil && !m.helpVisible && m.activity.view == "" && !m.nodeDiag.open && !m.charts.open && m.confirmRun == nil
+	return m.scale == nil && m.archive == nil && m.terminal.session == nil && !m.introActive && m.updates.pending && m.selection == nil && !m.helpVisible && m.activity.view == "" && !m.nodeDiag.open && !m.charts.open && m.confirmRun == nil
 }
 
 func (m pickerModel) pickerView() string {
@@ -650,6 +678,12 @@ func pickerErrorSummary(err error) string {
 }
 
 func preparePickerApps(apps []core.AppChoice) ([]core.AppChoice, int) {
+	return preparePickerAppsWithFocus(apps, "")
+}
+
+// Keep the focused controller visible when its first pod appears, even if
+// its original rollout predates the newest applications in this namespace.
+func preparePickerAppsWithFocus(apps []core.AppChoice, uid string) ([]core.AppChoice, int) {
 	total := len(apps)
 	prepared := append([]core.AppChoice(nil), apps...)
 	sort.SliceStable(prepared, func(i, j int) bool {
@@ -658,6 +692,9 @@ func preparePickerApps(apps []core.AppChoice) ([]core.AppChoice, int) {
 		}
 		if prepared[i].CronJob != nil {
 			return strings.ToLower(prepared[i].Name) < strings.ToLower(prepared[j].Name)
+		}
+		if podlessWorkload(prepared[i]) != podlessWorkload(prepared[j]) {
+			return !podlessWorkload(prepared[i])
 		}
 		iTime := prepared[i].DeployedAt
 		jTime := prepared[j].DeployedAt
@@ -672,10 +709,11 @@ func preparePickerApps(apps []core.AppChoice) ([]core.AppChoice, int) {
 	visible := make([]core.AppChoice, 0, len(prepared))
 	appCount := 0
 	for _, app := range prepared {
-		if app.CronJob != nil || appCount < maxPickerApps {
+		focused := uid != "" && app.Workload != nil && app.Workload.UID == uid
+		if app.CronJob != nil || podlessWorkload(app) || appCount < maxPickerApps || focused {
 			visible = append(visible, app)
 		}
-		if app.CronJob == nil {
+		if app.CronJob == nil && !podlessWorkload(app) {
 			appCount++
 		}
 	}

@@ -51,11 +51,18 @@ func (m *pickerModel) refreshApps(msg pickerRefreshResult) {
 		m.loadError = pickerErrorSummary(msg.err)
 		return
 	}
-	name := ""
+	name, uid := "", ""
 	if m.index < len(m.apps) {
-		name = m.apps[m.index].Name
+		app := m.apps[m.index]
+		name = app.Name
+		if app.Workload != nil {
+			uid = app.Workload.UID
+		}
+		if m.note != "" && m.note == noLogsReason(app) {
+			m.note = ""
+		}
 	}
-	m.apps, m.totalApps = preparePickerApps(msg.apps)
+	m.apps, m.totalApps = preparePickerAppsWithFocus(msg.apps, uid)
 	m.allApps = append([]core.AppChoice(nil), msg.apps...)
 	m.loadError = ""
 	if msg.err != nil {
@@ -63,9 +70,23 @@ func (m *pickerModel) refreshApps(msg pickerRefreshResult) {
 	}
 	m.index = min(m.index, max(0, len(m.apps)-1))
 	for i, app := range m.apps {
+		if noLogsReason(app) != "" {
+			delete(m.checked, app.Name)
+			delete(m.monitorApps, app.Name)
+		}
 		if app.Name == name {
 			m.index = i
-			break
+		}
+	}
+	if uid != "" {
+		for i, app := range m.apps {
+			if app.Workload != nil && app.Workload.UID == uid {
+				m.index = i
+				if podlessWorkload(app) {
+					delete(m.checked, name)
+				}
+				break
+			}
 		}
 	}
 }

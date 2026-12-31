@@ -41,13 +41,15 @@ func (m pickerModel) pickerScreen() string {
 		header = append(header, pickerLimitedLines(m.note, width, 2)...)
 	}
 	if m.totalApps > len(m.apps) {
-		jobs := 0
+		jobs, idle := 0, 0
 		for _, app := range m.apps {
 			if app.CronJob != nil {
 				jobs++
+			} else if podlessWorkload(app) {
+				idle++
 			}
 		}
-		header = append(header, pickerLimitedLines(fmt.Sprintf("Showing newest %d of %d applications and all %d CronJobs", len(m.apps)-jobs, m.totalApps-jobs, jobs), width, 1)...)
+		header = append(header, pickerLimitedLines(fmt.Sprintf("Showing %d of %d applications, %d without pods and all %d CronJobs", len(m.apps)-jobs-idle, m.totalApps-jobs-idle, idle, jobs), width, 1)...)
 	}
 	if len(m.apps) == 0 {
 		if m.loadError == "" {
@@ -92,14 +94,18 @@ func (m pickerModel) pickerScreen() string {
 				values["name"] = truncatePickerCell(values["name"], columns[0].width-len(badge)) + badge
 			}
 		}
-		if m.monitorEnabled && !m.external {
+		if podlessWorkload(app) {
+			values["cpu"], values["memory"], values["restarts"] = "-", "-", "-"
+		} else if m.monitorEnabled && !m.external {
 			values["cpu"], values["memory"] = m.resourceCells(app)
 			cpuStyle, memStyle := m.resourceCellStyles(app)
 			values["cpu"] = cpuStyle.Render(values["cpu"])
 			values["memory"] = memStyle.Render(values["memory"])
 		}
 		marker := "  [ ] "
-		if m.checked[app.Name] {
+		if podlessWorkload(app) {
+			marker = "      "
+		} else if m.checked[app.Name] {
 			marker = "  [x] "
 		}
 		if i == m.index {
@@ -108,9 +114,14 @@ func (m pickerModel) pickerScreen() string {
 		style := lipgloss.NewStyle()
 		if i == m.index {
 			style = selectedStyle
+		} else if podlessWorkload(app) {
+			style = dimStyle
+			if app.Workload.Desired > 0 {
+				style = alertStyle
+			}
 		}
 		line := pickerTableLine(marker, columns, values)
-		if m.monitorEnabled {
+		if m.monitorEnabled && !podlessWorkload(app) {
 			nameWidth := columns[0].width
 			name := pickerCell(values["name"], nameWidth)
 			prefix := style.Render(marker)
@@ -165,7 +176,11 @@ func (m pickerModel) pickerScreenHeader(width int) []string {
 		lines = append(lines, headerStyle.Render("tailg")+"  "+scope(pickerKeys.context, "Context", m.kubeContext, width-7))
 		lines = append(lines, scope(pickerKeys.namespace, "Namespace", m.namespace, width))
 	}
-	inspect := dimStyle.Render("INSPECT  ") + strings.Join(pickerKeyHints(width, pickerKeys.changes, pickerKeys.events, pickerKeys.timeline, pickerKeys.nodes, pickerKeys.charts), "  ")
+	diagnostics := pickerKeys.nodes
+	if m.index >= 0 && m.index < len(m.apps) && podlessWorkload(m.apps[m.index]) {
+		diagnostics = pickerBinding("D", "Describe", "d")
+	}
+	inspect := dimStyle.Render("INSPECT  ") + strings.Join(pickerKeyHints(width, pickerKeys.changes, pickerKeys.events, pickerKeys.timeline, diagnostics, pickerKeys.charts), "  ")
 	watch := dimStyle.Render("WATCH  ") + headerStyle.Render("M") + " " + podMonitorSummary(m.monitorEnabled, m.monitorBusy, m.monitorLastScan, m.monitorError)
 	if m.retention > 0 && m.monitorEnabled {
 		watch += " · A saving " + retentionLabel(m.retention)
@@ -196,12 +211,14 @@ func (m pickerModel) pickerScreenFooter(width int) []string {
 	var footer []string
 	if m.index >= 0 && m.index < len(m.apps) {
 		app := m.apps[m.index]
-		if m.monitorEnabled && m.monitorApps[app.Name].reason != "" {
+		if m.monitorEnabled && !podlessWorkload(app) && m.monitorApps[app.Name].reason != "" {
 			footer = append(footer, pickerLimitedLines(m.monitorApps[app.Name].reason, width, 2)...)
 		}
 		values := pickerRowValues(app, time.Now())
 		detail := values["name"] + " · Image: " + values["image"] + " · Restarts: " + values["restarts"] + " · Started: " + values["started"] + " · Deployed: " + values["deployed"]
-		if app.CronJob != nil {
+		if podlessWorkload(app) {
+			detail = fmt.Sprintf("%s/%s · %s · D Describe · E Events · Image: %s · Deployed: %s", app.Workload.Kind, app.Workload.Name, app.Phases, values["image"], values["deployed"])
+		} else if app.CronJob != nil {
 			last := "never"
 			if !app.CronJob.LastScheduledAt.IsZero() {
 				last = app.CronJob.LastScheduledAt.Local().Format("2006-01-02 15:04:05 MST")
@@ -216,7 +233,7 @@ func (m pickerModel) pickerScreenFooter(width int) []string {
 		if sidecars := pickerAppSidecars(app); len(sidecars) > 0 {
 			footer = append(footer, pickerLimitedLines("Sidecars: "+strings.Join(slices.Sorted(maps.Keys(sidecars)), ", "), width, 1)...)
 		}
-		if m.monitorEnabled {
+		if m.monitorEnabled && !podlessWorkload(app) {
 			footer = append(footer, pickerLimitedLines(m.metricsSummaryForApp(app), width, 1)...)
 		}
 	}
@@ -230,6 +247,12 @@ func (m pickerModel) pickerScreenFooter(width int) []string {
 	footer = append(footer, dimStyle.Render(strings.Repeat("─", width)))
 	move := pickerBinding("↑↓", "Move", "up", "down")
 	bindings := []key.Binding{move, pickerKeys.mark, pickerKeys.open, pickerKeys.charts, pickerKeys.file, pickerKeys.pods, pickerKeys.history, pickerKeys.terminal, pickerKeys.refresh}
+	if m.index >= 0 && m.index < len(m.apps) && m.apps[m.index].Workload != nil {
+		if podlessWorkload(m.apps[m.index]) {
+			bindings = []key.Binding{move, pickerBinding("D", "Describe", "d"), pickerKeys.events, pickerKeys.refresh}
+		}
+		bindings = append(bindings, pickerKeys.scale)
+	}
 	isCronJob := m.index >= 0 && m.index < len(m.apps) && m.apps[m.index].CronJob != nil
 	if isCronJob {
 		bindings = append(bindings, pickerKeys.run)
@@ -237,6 +260,12 @@ func (m pickerModel) pickerScreenFooter(width int) []string {
 	bindings = append(bindings, pickerKeys.help, pickerKeys.quit)
 	if width < 60 || (m.height > 0 && m.height < 16) {
 		bindings = []key.Binding{move, pickerKeys.open, pickerKeys.charts}
+		if m.index >= 0 && m.index < len(m.apps) && m.apps[m.index].Workload != nil {
+			if podlessWorkload(m.apps[m.index]) {
+				bindings = []key.Binding{move, pickerBinding("D", "Describe", "d")}
+			}
+			bindings = append(bindings, pickerKeys.scale)
+		}
 		if isCronJob {
 			bindings = append(bindings, pickerKeys.run)
 		}

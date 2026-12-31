@@ -249,6 +249,12 @@ func (m pickerModel) updatePickerSelectionKey(msg tea.KeyMsg) (tea.Model, tea.Cm
 		return m, cmd
 	}
 	if state.pods != nil {
+		if keyMatches(msg, pickerKeys.scale) && !m.external {
+			if i := state.pods.index; i >= 0 && i < len(state.pods.rows) {
+				m.openScale(state.pods.rows[i].pod.Workload, msg)
+			}
+			return m, nil
+		}
 		if msg.String() == "d" || msg.String() == "D" {
 			if i := state.pods.index; i >= 0 && i < len(state.pods.rows) {
 				cmd := m.describePod(state.pods.rows[i].pod.Name)
@@ -375,7 +381,7 @@ func (m pickerModel) pickerSelectionView() string {
         if m.external&&m.externalInventory!=nil{header=append(header,truncatePickerCell(m.externalInventoryStatus(),inner))}
 		controls = "Space Mark · A App · Enter Logs · F File · Esc Back"
 		if !m.external {
-			controls = "D Describe · Space Mark · A App · Enter Logs · F File · M Monitor · Esc Back"
+			controls = "D Describe · +/- Scale · Space Mark · A App · Enter Logs · F File · M Monitor · Esc Back"
 		}
         if m.externalResource!=nil{controls="O Dynatrace resources · "+controls}
 		for i, row := range child.rows {
